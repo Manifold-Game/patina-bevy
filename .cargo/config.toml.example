@@ -1,0 +1,16 @@
+# Build against a local checkout of the core (patina-lang) instead of the commit
+# Cargo.toml pins: copy this file to `.cargo/config.toml` with CORE set to the
+# checkout, or run `tools/link-core.sh <checkout>`, which writes it. Not committed:
+# `.cargo/config.toml` is ignored. Cargo.lock then records the local crates; restore
+# it (`git checkout Cargo.lock`) before a commit that doesn't bump the pin.
+#
+# Only the crates this one names are patched: the rest of the core reaches them by
+# path inside the checkout, so they come from it too.
+
+[patch."https://github.com/Manifold-Game/patina-lang"]
+patina-backend = { path = "CORE/crates/patina-backend" }
+patina-db = { path = "CORE/crates/patina-db" }
+patina-host = { path = "CORE/crates/patina-host" }
+patina-link = { path = "CORE/crates/patina-link" }
+patina-sema = { path = "CORE/crates/patina-sema" }
+patina-syntax = { path = "CORE/crates/patina-syntax" }

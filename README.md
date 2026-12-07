@@ -1,11 +1,19 @@
 # patina-bevy: Patina scripts as Bevy components
 
-Write a component's behaviour in Patina, attach it to an entity, and the plugin runs
-it every frame. The scripts compile to one WebAssembly component that runs in
-wasmtime. A script can't crash your game: a script that faults or never ends is
-stopped, and its entity keeps the vars it had. Use it to let players mod your game,
-or to write the game's own behaviour in a language that reloads without a Rust
-rebuild.
+Write a component's behaviour in [Patina](https://github.com/Manifold-Game/patina-lang),
+attach it to an entity, and the plugin runs it every frame. The scripts compile to one
+WebAssembly component that runs in wasmtime. A script can't crash your game: a script
+that faults or never ends is stopped, and its entity keeps the vars it had. Use it to
+let players mod your game, or to write the game's own behaviour in a language that
+reloads without a Rust rebuild.
+
+**A starting point.** This host is a starter: about a thousand lines that show hosting
+Patina in an engine is easy. It covers `Transform`, time, the keyboard, spawning,
+waits, signals from the game and swapping a running game's scripts. Full Bevy support
+(more components and resources, physics hits, assets, file watching) is for the
+community to grow from here. Each new member is four small edits
+([below](#giving-scripts-a-new-host-member)), and
+[writing a host](https://github.com/Manifold-Game/patina-lang/blob/42b33351bfe94e489ee998dde259bd4eb7ce55de/docs/hosts.md) explains the model underneath.
 
 ```
 script Spinner {
@@ -17,11 +25,20 @@ script Spinner {
 }
 ```
 
-Bevy 0.20.1, on Rust 1.97 (`hosts/bevy/rust-toolchain.toml`). The crate is in the
-Patina repository, in `hosts/bevy`. It is its own Cargo workspace, and depends on
-Patina's compiler crates by path.
+Bevy 0.20.1, on Rust 1.97 (`rust-toolchain.toml`). The crate depends on Patina's
+compiler crates by git, pinned to one commit of
+[patina-lang](https://github.com/Manifold-Game/patina-lang/tree/42b33351bfe94e489ee998dde259bd4eb7ce55de).
 
-## Quick start
+## Adding it to a Bevy game
+
+```toml
+[dependencies]
+bevy = "0.20.1"
+patina-bevy = { git = "https://github.com/Manifold-Game/patina-bevy" }
+```
+
+Your game needs Rust 1.97 or later, as Bevy 0.20 does. Then add the plugin and attach
+scripts to entities:
 
 ```rust
 use bevy::prelude::*;
@@ -107,8 +124,10 @@ Text can't show a distance directly. Show it as a number of metres instead:
 `"{round(entity.translation.x / 1m)}"`.
 
 The rest of the language works too: structs, enums, lists, maps, optionals,
-functions, `fails`, events, `for` and `while`. The grammar is in
-`docs/grammar.md`, and `conformance/core/` has a short example of each rule.
+functions, `fails`, events, `for` and `while`. The
+[language reference](https://github.com/Manifold-Game/patina-lang/blob/42b33351bfe94e489ee998dde259bd4eb7ce55de/docs/reference/README.md) covers every construct, the
+[grammar](https://github.com/Manifold-Game/patina-lang/blob/42b33351bfe94e489ee998dde259bd4eb7ce55de/docs/grammar.md) is its formal form, and
+[`conformance/core/`](https://github.com/Manifold-Game/patina-lang/tree/42b33351bfe94e489ee998dde259bd4eb7ce55de/conformance/core) has a short example of each rule.
 
 `+=`, `-=`, `*=` and `/=` on a `Transform` field read it, apply the operator and
 set it. The entity they change is worked out once, so write `entity.translation +=
@@ -388,3 +407,23 @@ The core carries these WIT types:
   doesn't watch `scripts/` for saves: a game compiles and swaps when it chooses.
 - **Carrying a struct field by field.** A var whose struct changed, or whose enum
   gained a case, starts again rather than keeping the fields that stayed.
+
+## Working on the core alongside
+
+`Cargo.toml` pins the core (patina-lang) at one commit. To change the core and this
+host together, build against a local checkout of the core:
+
+```sh
+tools/link-core.sh ../patina-lang   # writes .cargo/config.toml (ignored)
+cargo test
+tools/link-core.sh --off            # back to the pinned commit
+```
+
+Restore `Cargo.lock` (`git checkout Cargo.lock`) before committing while linked. To
+move the pin, push the core's commit first, then run `tools/pin-core.sh <full sha>`: it
+updates `Cargo.toml`, `Cargo.lock` and the links above into the core's docs, so the
+docs match the code the host builds against.
+
+## Licence
+
+Not chosen yet.

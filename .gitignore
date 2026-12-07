@@ -1,0 +1,6 @@
+/target/
+**/*.rs.bk
+.DS_Store
+Thumbs.db
+# The patch that builds against a local core checkout (tools/link-core.sh).
+/.cargo/config.toml

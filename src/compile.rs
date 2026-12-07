@@ -145,7 +145,10 @@ pub fn compile<N: AsRef<str>, T: AsRef<str>>(scripts: &[(N, T)]) -> Result<Compi
         _ => return Err(CompileError { errors }),
     };
     let generic = GenericLinked::of(&linked).cloned();
-    let units = generic.as_ref().map(|g| g.units.clone()).unwrap_or_default();
+    let units = generic
+        .as_ref()
+        .map(|g| g.units.clone())
+        .unwrap_or_default();
     Ok(Compiled {
         component: linked.component,
         scripts: units.iter().filter(|u| u.is_attached()).map(info).collect(),

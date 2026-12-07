@@ -1,5 +1,7 @@
-# The Bevy host for Patina: its own workspace, so Bevy's dependencies never touch
-# the core's builds. It depends on the core's crates by path.
+# The Bevy host for Patina. It depends on the core's crates (patina-lang) by git,
+# pinned to one commit: `tools/pin-core.sh <sha>` moves the pin, and
+# `tools/link-core.sh <checkout>` builds against a local core instead (a `[patch]` in
+# `.cargo/config.toml`, not committed).
 [workspace]
 
 [package]
@@ -10,15 +12,14 @@ edition = "2024"
 publish = false
 
 [dependencies]
-patina-backend = { path = "../../crates/patina-backend" }
-patina-db = { path = "../../crates/patina-db" }
-patina-host = { path = "../../crates/patina-host" }
-patina-link = { path = "../../crates/patina-link" }
-patina-sema = { path = "../../crates/patina-sema" }
-patina-syntax = { path = "../../crates/patina-syntax" }
-# Bevy, pinned. 0.20 needs Rust 1.97, which this workspace's `rust-toolchain.toml`
-# pins; the core's crates stay on the toolchain they pin (1.96) and build here with
-# 1.97. No default features: the plugin needs the ECS, transforms, time, input and
+patina-backend = { git = "https://github.com/Manifold-Game/patina-lang", rev = "42b33351bfe94e489ee998dde259bd4eb7ce55de" }
+patina-db = { git = "https://github.com/Manifold-Game/patina-lang", rev = "42b33351bfe94e489ee998dde259bd4eb7ce55de" }
+patina-host = { git = "https://github.com/Manifold-Game/patina-lang", rev = "42b33351bfe94e489ee998dde259bd4eb7ce55de" }
+patina-link = { git = "https://github.com/Manifold-Game/patina-lang", rev = "42b33351bfe94e489ee998dde259bd4eb7ce55de" }
+patina-sema = { git = "https://github.com/Manifold-Game/patina-lang", rev = "42b33351bfe94e489ee998dde259bd4eb7ce55de" }
+patina-syntax = { git = "https://github.com/Manifold-Game/patina-lang", rev = "42b33351bfe94e489ee998dde259bd4eb7ce55de" }
+# Bevy, pinned. 0.20 needs Rust 1.97, which `rust-toolchain.toml` pins; the core's
+# crates build here with it. No default features: the plugin needs the ECS, transforms, time, input and
 # logging, never a renderer or a window. The windowed example turns those on for
 # itself.
 bevy = { version = "=0.20.1", default-features = false, features = ["std", "bevy_log", "keyboard"] }

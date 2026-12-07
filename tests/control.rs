@@ -21,7 +21,10 @@ fn app(scripts: &[(&str, &str)]) -> App {
 }
 
 fn at(app: &App, e: Entity) -> Vec3 {
-    app.world().get::<Transform>(e).expect("still there").translation
+    app.world()
+        .get::<Transform>(e)
+        .expect("still there")
+        .translation
 }
 
 const GUARD: &str = r#"
@@ -62,7 +65,11 @@ fn a_signal_fired_at_an_entity_runs_its_handler_and_wakes_its_wait() {
         .resource_mut::<PatinaControl>()
         .fire(a, "signal", hit());
     app.update();
-    assert_eq!(at(&app, a), Vec3::new(1.0, 2.5, 0.0), "heard, and the wait woke");
+    assert_eq!(
+        at(&app, a),
+        Vec3::new(1.0, 2.5, 0.0),
+        "heard, and the wait woke"
+    );
     assert_eq!(at(&app, b), Vec3::ZERO, "fired at `a` alone");
 
     app.world_mut()
@@ -134,9 +141,16 @@ fn swapped_code_keeps_each_entitys_vars_and_paused_calls() {
     }
     let after = at(&app, e);
     assert_eq!(after.x, before.x, "the old code no longer runs");
-    assert!(after.y >= 2.0, "the paused call went on in the new code: {after}");
+    assert!(
+        after.y >= 2.0,
+        "the paused call went on in the new code: {after}"
+    );
     let total = app.world().get::<Transform>(e).expect("there").scale.z;
-    assert_eq!(total, before.x + after.y, "`total` kept `count`'s value and counted on");
+    assert_eq!(
+        total,
+        before.x + after.y,
+        "`total` kept `count`'s value and counted on"
+    );
     let notes = app.world_mut().resource_mut::<PatinaControl>().take_notes();
     assert_eq!(
         notes,

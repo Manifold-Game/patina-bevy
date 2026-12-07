@@ -1,0 +1,26 @@
+# Format, clippy and the headless tests. Runs only on a pull request, or when started
+# by hand: a push runs nothing, since CI minutes are paid for.
+name: ci
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # rust-toolchain.toml pins the toolchain; rustup installs it on first use.
+      - run: rustup show
+      # The `window` feature turns on Bevy's default plugins, which link these.
+      - run: >-
+          sudo apt-get update &&
+          sudo apt-get install -y --no-install-recommends
+          libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets --features window -- -D warnings
+      # Headless: the plugin needs no window or renderer.
+      - run: cargo test
