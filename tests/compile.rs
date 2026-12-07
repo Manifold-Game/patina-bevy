@@ -56,7 +56,7 @@ fn the_readmes_other_entity_example_compiles() {
     assert!(compiled.script("Turret").is_some() && compiled.script("Health").is_some());
 }
 
-/// Finds every `Health` within 5 m: a generic host knows no entity's place.
+/// Finds every `Health` within 5 m: a generic host knows no entity's place (P0989).
 const NEAR: &str = r#"
 script Health {
     pub var hp = 10
@@ -80,5 +80,11 @@ script Healer {
 #[test]
 fn a_query_by_distance_is_refused_with_its_reason() {
     let e = patina_bevy::compile(&[("near.pta", NEAR)]).expect_err("refused");
-    assert!(e.errors.iter().any(|m| m.contains("by distance")), "{e}");
+    // The checker refuses it where it is written, before the link would.
+    assert_eq!(e.errors.len(), 1, "{e}");
+    assert!(
+        e.errors[0].starts_with("scripts/near.pta:12:18 P0989 ")
+            && e.errors[0].contains("by distance"),
+        "{e}"
+    );
 }
