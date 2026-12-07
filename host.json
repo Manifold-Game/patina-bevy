@@ -161,7 +161,8 @@
     "print": "Log.info",
     "instances": {
       "load": "patina:bevy/instances#load",
-      "save": "patina:bevy/instances#save"
+      "save": "patina:bevy/instances#save",
+      "all": "patina:bevy/instances#all"
     },
     "tasks": {
       "resume": "resume",

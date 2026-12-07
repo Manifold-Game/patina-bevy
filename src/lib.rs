@@ -14,14 +14,17 @@
 //!
 //! [`compile`] turns a game's scripts into one WebAssembly component;
 //! [`PatinaPlugin`] loads it and, each `Update`, runs the handlers of every entity
-//! carrying a [`Script`], then resumes the paused calls (`wait`, `start`) that
-//! Bevy's `Time` has made due. Each entity keeps its own copy of its script's vars
-//! and paused calls.
+//! carrying [`Scripts`], then resumes the paused calls (`wait`, `start`) that
+//! Bevy's `Time` has made due. An entity may run several scripts, and each script
+//! on each entity keeps its own copy of its vars and paused calls. A script reaches
+//! another entity's scripts through its handle (`if let h = e.Health? { … }`).
 //! The README covers writing scripts and giving them new host members.
 
 pub mod compile;
 mod host;
 mod plugin;
+mod scripts;
 
 pub use compile::{CompileError, Compiled, ScriptInfo, compile};
-pub use plugin::{PatinaPlugin, PatinaSet, Script};
+pub use plugin::{PatinaPlugin, PatinaSet};
+pub use scripts::Scripts;

@@ -8,7 +8,7 @@ use bevy::input::ButtonInput;
 use bevy::input::keyboard::KeyCode;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use patina_bevy::{PatinaPlugin, Script, compile};
+use patina_bevy::{PatinaPlugin, Scripts, compile};
 
 const SPINNER: &str = include_str!("../examples/scripts/spinner.pta");
 const MOVER: &str = include_str!("../examples/scripts/mover.pta");
@@ -44,7 +44,7 @@ fn a_spinner_turns_by_the_time_each_frame_took() {
     let mut app = examples();
     let e = app
         .world_mut()
-        .spawn((Transform::default(), Script::new("Spinner")))
+        .spawn((Transform::default(), Scripts::new(["Spinner"])))
         .id();
     for _ in 0..10 {
         app.update();
@@ -64,7 +64,7 @@ fn a_mover_slides_east_and_leaves_past_its_limit() {
     let mut app = examples();
     let e = app
         .world_mut()
-        .spawn((Transform::default(), Script::new("Mover")))
+        .spawn((Transform::default(), Scripts::new(["Mover"])))
         .id();
     let mut last = 0.0;
     for frame in 0..100 {
@@ -102,12 +102,12 @@ fn each_entity_keeps_its_own_vars() {
     let mut app = app(&[("countdown.pta", COUNTDOWN)], PatinaPlugin::DEFAULT_FUEL);
     let a = app
         .world_mut()
-        .spawn((Transform::default(), Script::new("Countdown")))
+        .spawn((Transform::default(), Scripts::new(["Countdown"])))
         .id();
     app.update();
     let b = app
         .world_mut()
-        .spawn((Transform::default(), Script::new("Countdown")))
+        .spawn((Transform::default(), Scripts::new(["Countdown"])))
         .id();
     app.update();
     app.update();
@@ -132,15 +132,15 @@ fn a_script_spawns_an_entity_running_another() {
         PatinaPlugin::DEFAULT_FUEL,
     );
     app.world_mut()
-        .spawn((Transform::default(), Script::new("Spawner")));
+        .spawn((Transform::default(), Scripts::new(["Spawner"])));
     for _ in 0..3 {
         app.update();
     }
     let world = app.world_mut();
     let spun: Vec<Transform> = world
-        .query::<(&Transform, &Script)>()
+        .query::<(&Transform, &Scripts)>()
         .iter(world)
-        .filter(|(_, s)| s.name() == "Spinner")
+        .filter(|(_, s)| s.contains("Spinner"))
         .map(|(t, _)| *t)
         .collect();
     assert_eq!(spun.len(), 1, "spawned once");
@@ -164,7 +164,7 @@ fn a_script_reads_the_keyboard() {
     app.init_resource::<ButtonInput<KeyCode>>();
     let e = app
         .world_mut()
-        .spawn((Transform::default(), Script::new("Steer")))
+        .spawn((Transform::default(), Scripts::new(["Steer"])))
         .id();
     app.update();
     assert_eq!(transform(&app, e).map(|t| t.translation.x), Some(0.0));
@@ -203,11 +203,11 @@ fn a_script_that_never_ends_is_stopped_and_the_rest_go_on() {
     );
     let runaway = app
         .world_mut()
-        .spawn((Transform::default(), Script::new("Runaway")))
+        .spawn((Transform::default(), Scripts::new(["Runaway"])))
         .id();
     let e = app
         .world_mut()
-        .spawn((Transform::default(), Script::new("Spinner")))
+        .spawn((Transform::default(), Scripts::new(["Spinner"])))
         .id();
     for _ in 0..5 {
         app.update();
@@ -244,7 +244,7 @@ fn a_script_waits_a_second_by_bevys_time_then_despawns() {
     let mut app = app(&[("fuse.pta", FUSE)], PatinaPlugin::DEFAULT_FUEL);
     let e = app
         .world_mut()
-        .spawn((Transform::default(), Script::new("Fuse")))
+        .spawn((Transform::default(), Scripts::new(["Fuse"])))
         .id();
     app.update();
     let lit = elapsed(&app);
@@ -294,14 +294,14 @@ fn each_entity_keeps_its_own_paused_calls_until_cancelled() {
     let mut app = app(&[("pulse.pta", PULSE)], PatinaPlugin::DEFAULT_FUEL);
     let a = app
         .world_mut()
-        .spawn((Transform::default(), Script::new("Pulse")))
+        .spawn((Transform::default(), Scripts::new(["Pulse"])))
         .id();
     for _ in 0..4 {
         app.update();
     }
     let b = app
         .world_mut()
-        .spawn((Transform::default(), Script::new("Pulse")))
+        .spawn((Transform::default(), Scripts::new(["Pulse"])))
         .id();
     let x = |app: &App, e: Entity| transform(app, e).map(|t| t.translation.x);
     assert_eq!(x(&app, a), Some(1.0), "a beat after a quarter second");

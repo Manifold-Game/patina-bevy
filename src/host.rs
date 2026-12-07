@@ -16,12 +16,34 @@ use wasmtime::Result;
 use wasmtime::StoreContextMut;
 use wasmtime::component::{ComponentType, Lift, Linker, LinkerInstance, Lower};
 
-use crate::Script;
+use crate::Scripts;
 
-/// What a script's host calls reach: the world, while a run holds it.
+/// What a script's host calls reach: the world, while a run holds it, and each
+/// script state the run saved over, as it was.
 #[derive(Default)]
 pub(crate) struct HostState {
     world: WorldAccess,
+    saved_over: Vec<Before>,
+}
+
+/// A script's state as it was before a run first saved over it: put back if the
+/// run fails, so a failed run leaves no script's vars changed, the running entity's
+/// or another's it called.
+pub(crate) struct Before {
+    entity: Entity,
+    unit: String,
+    state: Vec<u8>,
+}
+
+impl Before {
+    /// Put the state back, when the entity still runs the script.
+    pub(crate) fn restore(self, world: &mut World) {
+        if let Some(mut scripts) = world.get_mut::<Scripts>(self.entity)
+            && let Some(script) = scripts.get_mut(&self.unit)
+        {
+            script.state = self.state;
+        }
+    }
 }
 
 /// The world, for the length of one run: set by [`HostState::lend`] from the
@@ -38,16 +60,18 @@ unsafe impl Send for WorldAccess {}
 unsafe impl Sync for WorldAccess {}
 
 impl HostState {
-    /// Run `f` with the world lent to the host calls it makes.
+    /// Run `f` with the world lent to the host calls it makes: its answer, and the
+    /// script states it saved over, as they were, newest last.
     pub(crate) fn lend<R>(
         store: &mut wasmtime::Store<HostState>,
         world: &mut World,
         f: impl FnOnce(&mut wasmtime::Store<HostState>) -> R,
-    ) -> R {
+    ) -> (R, Vec<Before>) {
         store.data_mut().world.0 = Some(NonNull::from(world));
         let r = f(store);
-        store.data_mut().world.0 = None;
-        r
+        let data = store.data_mut();
+        data.world.0 = None;
+        (r, std::mem::take(&mut data.saved_over))
     }
 
     /// The world a host call reads and writes.
@@ -233,7 +257,7 @@ fn entity_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
         let world = s.data_mut().world();
         let mut e = world.spawn(Transform::from_translation(at.into()));
         if !script.is_empty() {
-            e.insert(Script::new(script));
+            e.insert(Scripts::new([script]));
         }
         Ok((e.id().to_bits(),))
     })?;
@@ -284,40 +308,66 @@ fn resource_fns(linker: &mut Linker<HostState>) -> Result<()> {
     Ok(())
 }
 
-/// Each script component's state, kept on its entity's [`Script`]: the module
-/// asks for it when a run starts and hands it back when the run changed it.
+/// Each script's state, kept on its entity's [`Scripts`]: the module asks for it
+/// when a run reaches the entity (its own, or another it calls) and hands it back
+/// when the run changed it; `all` lists the entities that run a script, for
+/// `world.all(Health)`.
 fn instance_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
     i.func_wrap("load", |mut s, (unit, e): (String, u64)| {
         let world = s.data_mut().world();
         let state = entity(e)
-            .and_then(|e| world.get::<Script>(e))
-            .filter(|script| script.name() == unit)
+            .and_then(|e| world.get::<Scripts>(e))
+            .and_then(|scripts| scripts.get(&unit))
             .map(|script| script.state.clone());
         Ok((state,))
     })?;
     i.func_wrap("save", |mut s, (unit, e, state): (String, u64, Vec<u8>)| {
+        let Some(e) = entity(e) else {
+            return Ok(());
+        };
+        // A script removed, or its entity despawned, keeps nothing.
         let world = s.data_mut().world();
-        if let Some(e) = entity(e)
-            && let Some(mut script) = world.get_mut::<Script>(e)
-            && script.name() == unit
-        {
-            script.state = state;
+        let Some(was) = world.get_mut::<Scripts>(e).and_then(|mut scripts| {
+            Some(std::mem::replace(&mut scripts.get_mut(&unit)?.state, state))
+        }) else {
+            return Ok(());
+        };
+        let saved_over = &mut s.data_mut().saved_over;
+        if !saved_over.iter().any(|b| b.entity == e && b.unit == unit) {
+            saved_over.push(Before {
+                entity: e,
+                unit,
+                state: was,
+            });
         }
         Ok(())
+    })?;
+    i.func_wrap("all", |mut s, (unit,): (String,)| {
+        let world = s.data_mut().world();
+        // In the order the scripts run in (the plugin's docs).
+        let mut found: Vec<(u64, Entity)> = world
+            .query::<(Entity, &Scripts)>()
+            .iter(world)
+            .filter(|(_, scripts)| scripts.contains(&unit))
+            .map(|(e, scripts)| (scripts.seen, e))
+            .collect();
+        found.sort();
+        let handles = found.into_iter().map(|(_, e)| e.to_bits());
+        Ok((handles.collect::<Vec<u64>>(),))
     })?;
     Ok(())
 }
 
-/// When an entity's paused calls are next due, kept on its [`Script`]: the module
+/// When an entity's paused calls are next due, kept on its [`Scripts`]: the module
 /// says so at the end of a run or a resume that changed it, and the plugin
 /// resumes the entity once `Time` reaches it.
 fn task_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
     i.func_wrap("wake", |mut s, (e, at): (u64, i64)| {
         let world = s.data_mut().world();
         if let Some(e) = entity(e)
-            && let Some(mut script) = world.get_mut::<Script>(e)
+            && let Some(mut scripts) = world.get_mut::<Scripts>(e)
         {
-            script.wake = at;
+            scripts.wake = at;
         }
         Ok(())
     })?;

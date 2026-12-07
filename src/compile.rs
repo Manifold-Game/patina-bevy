@@ -53,7 +53,7 @@ pub struct Compiled {
 /// One script component, as the plugin runs it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScriptInfo {
-    /// Its name (`Spinner`): what `Script::new` names.
+    /// Its name (`Spinner`): what [`crate::Scripts`] names.
     pub name: String,
     /// The entry that runs its `on spawn` (`Mover.spawn`), when it has one.
     pub on_spawn: Option<String>,

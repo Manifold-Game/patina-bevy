@@ -1,54 +1,23 @@
 //! The plugin: a game's compiled scripts loaded through wasmtime, and run on the
 //! entities that carry them each frame. After the frame's handlers, each entity's
 //! paused calls (`wait`, `start`) that are due by Bevy's `Time` are resumed.
+//!
+//! The order within a frame: entities in the order they were first seen carrying
+//! [`Scripts`] (those first seen in one frame in `Entity` order); on each, first the
+//! `on spawn` of every script attached since the last frame, then every script's
+//! `on update`, each in the order the scripts were attached; then, entity by entity
+//! again, the paused calls due.
 
 use bevy::app::{App, Plugin, Update};
 use bevy::ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy::log::warn;
-use bevy::prelude::{Component, Entity, Mut, Resource, World};
+use bevy::prelude::{Entity, Mut, Resource, World};
 use bevy::time::Time;
 use wasmtime::component::{Component as WasmComponent, InstancePre, Linker, TypedFunc};
 use wasmtime::{Config, Engine, Store};
 
-use crate::Compiled;
-use crate::host::{self, HostState};
-
-/// A script component on an entity: the entity runs the script `name` declares
-/// (`script Spinner { … }`) while it carries this.
-///
-/// Each entity has its own copy of the script's vars and paused calls, kept here
-/// between frames. Insert it to start the script (its `on spawn` runs, then `on
-/// update` each frame), and remove it, or despawn the entity, to stop it and its
-/// paused calls. An entity carries one script.
-#[derive(Component, Clone, Debug)]
-pub struct Script {
-    name: String,
-    /// The script's vars and paused calls between runs, as the module wrote them;
-    /// empty until its first run.
-    pub(crate) state: Vec<u8>,
-    /// When the script's paused calls are next due, in milliseconds of `Time`'s
-    /// elapsed time, as the module last said (`tasks.wake`): -1 when none waits, 0
-    /// at the next frame.
-    pub(crate) wake: i64,
-    spawned: bool,
-}
-
-impl Script {
-    /// The script component named `name`, its vars at their starting values.
-    pub fn new(name: impl Into<String>) -> Script {
-        Script {
-            name: name.into(),
-            state: Vec::new(),
-            wake: -1,
-            spawned: false,
-        }
-    }
-
-    /// The script's name.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-}
+use crate::host::{self, Before, HostState};
+use crate::{Compiled, Scripts};
 
 /// The system set the scripts run in, on `Update`: order your own systems
 /// `.before(PatinaSet)` or `.after(PatinaSet)`.
@@ -114,6 +83,9 @@ struct Runtime {
     pre: InstancePre<HostState>,
     store: Store<HostState>,
     exports: Exports,
+    /// The number the next entity first seen carrying [`Scripts`] is given: the
+    /// order entities run in.
+    next_seen: u64,
 }
 
 impl Runtime {
@@ -132,92 +104,106 @@ impl Runtime {
             pre,
             store,
             exports,
+            next_seen: 1,
         })
     }
 
     /// Run each script's handlers once, for this frame, then the paused calls due
     /// by now.
     fn frame(&mut self, world: &mut World) {
-        self.handlers(world);
+        for entity in carriers(world, |s| s.seen == 0) {
+            if let Some(mut s) = world.get_mut::<Scripts>(entity) {
+                s.seen = self.next_seen;
+                self.next_seen += 1;
+            }
+        }
+        for entity in carriers(world, |_| true) {
+            self.handlers(world, entity);
+        }
         let now = world
             .get_resource::<Time>()
             .map_or(0, |t| t.elapsed().as_millis() as i64);
-        let mut query = world.query::<(Entity, &Script)>();
-        let due: Vec<Entity> = query
-            .iter(world)
-            .filter(|(_, s)| (0..=now).contains(&s.wake))
-            .map(|(e, _)| e)
-            .collect();
-        for entity in due {
+        for entity in carriers(world, |s| (0..=now).contains(&s.wake)) {
             // Despawned by a call resumed before it.
-            if world.get::<Script>(entity).is_some() {
+            if world.get::<Scripts>(entity).is_some() {
                 self.resume(world, entity, now);
             }
         }
     }
 
-    /// Run each script's handlers once.
-    fn handlers(&mut self, world: &mut World) {
-        let mut query = world.query::<(Entity, &Script)>();
-        let carried: Vec<(Entity, String, bool)> = query
-            .iter(world)
-            .map(|(e, s)| (e, s.name.clone(), s.spawned))
+    /// Run `entity`'s handlers once: the `on spawn` of each script attached since
+    /// the last frame, then each script's `on update`, in the order they were
+    /// attached. A script removed, or the entity despawned, by a handler that ran
+    /// before is skipped.
+    fn handlers(&mut self, world: &mut World, entity: Entity) {
+        let Some(scripts) = world.get::<Scripts>(entity) else {
+            return;
+        };
+        let names: Vec<String> = scripts.names().map(str::to_string).collect();
+        let new: Vec<String> = names
+            .iter()
+            .filter(|n| scripts.get(n).is_some_and(|s| !s.spawned))
+            .cloned()
             .collect();
-        for (entity, name, spawned) in carried {
-            let info = self.compiled.script(&name).cloned();
-            if !spawned {
-                match world.get_mut::<Script>(entity) {
-                    Some(mut s) => s.spawned = true,
-                    None => continue,
-                }
-                match &info {
-                    None => warn!("no script component is named `{name}` (on {entity})"),
-                    Some(i) => {
-                        if let Some(entry) = i.on_spawn.clone() {
-                            self.call(world, &entry, entity);
-                        }
-                    }
-                }
+        for name in &new {
+            let Some(mut scripts) = world.get_mut::<Scripts>(entity) else {
+                return;
+            };
+            match scripts.get_mut(name) {
+                Some(s) => s.spawned = true,
+                None => continue,
             }
-            let Some(entry) = info.and_then(|i| i.on_update) else {
+            match self.compiled.script(name).map(|i| i.on_spawn.clone()) {
+                None => warn!("no script component is named `{name}` (on {entity})"),
+                Some(None) => {}
+                Some(Some(entry)) => self.call(world, &entry, entity),
+            }
+        }
+        for name in &names {
+            let Some(entry) = self.compiled.script(name).and_then(|i| i.on_update.clone()) else {
                 continue;
             };
-            // Despawned, or its script removed, by a script that ran before it.
-            if world.get::<Script>(entity).is_some_and(|s| s.name == name) {
+            let still = world
+                .get::<Scripts>(entity)
+                .is_some_and(|s| s.contains(name));
+            if still {
                 self.call(world, &entry, entity);
             }
         }
     }
 
     /// Run `entry` for `entity`. A handler that fails (a trap, or its fuel spent)
-    /// leaves no trace: its vars stay as they were, and the next run starts on a
-    /// fresh instance, since a trap leaves the old one unusable.
+    /// leaves no trace in any script's state: the states it saved, its own entity's
+    /// or another's it called, are put back, and the next run starts on a fresh
+    /// instance, since a trap leaves the old one unusable.
     fn call(&mut self, world: &mut World, entry: &str, entity: Entity) {
         let fuel = self.fuel;
         let run = self.exports.run;
-        let done = HostState::lend(&mut self.store, world, |store| {
+        let (done, saved_over) = HostState::lend(&mut self.store, world, |store| {
             store.set_fuel(fuel)?;
             run.call(store, (entry.to_string(), entity.to_bits()))
         });
         if let Err(e) = done {
             warn!("the script `{entry}` on {entity} failed: {e:#}");
+            put_back(world, saved_over);
             self.restart();
         }
     }
 
-    /// Resume `entity`'s paused calls due at `now`. One that fails leaves the
-    /// entity's state as it was, as a failed handler does, and its paused calls
-    /// are not resumed again: they wait until the script is inserted afresh.
+    /// Resume `entity`'s paused calls due at `now`. One that fails leaves every
+    /// script's state as it was, as a failed handler does, and the entity's paused
+    /// calls are not resumed again: they wait until a script is attached afresh.
     fn resume(&mut self, world: &mut World, entity: Entity, now: i64) {
         let fuel = self.fuel;
         let resume = self.exports.resume;
-        let done = HostState::lend(&mut self.store, world, |store| {
+        let (done, saved_over) = HostState::lend(&mut self.store, world, |store| {
             store.set_fuel(fuel)?;
             resume.call(store, (entity.to_bits(), now))
         });
         if let Err(e) = done {
             warn!("a paused call on {entity} failed: {e:#}");
-            if let Some(mut s) = world.get_mut::<Script>(entity) {
+            put_back(world, saved_over);
+            if let Some(mut s) = world.get_mut::<Scripts>(entity) {
                 s.wake = -1;
             }
             self.restart();
@@ -230,6 +216,26 @@ impl Runtime {
             Ok((store, exports)) => (self.store, self.exports) = (store, exports),
             Err(e) => warn!("the Patina scripts don't load again: {e:#}"),
         }
+    }
+}
+
+/// The entities that carry [`Scripts`] for which `keep` holds, in the order they
+/// were first seen carrying it, then in `Entity` order.
+fn carriers(world: &mut World, keep: impl Fn(&Scripts) -> bool) -> Vec<Entity> {
+    let mut query = world.query::<(Entity, &Scripts)>();
+    let mut found: Vec<(u64, Entity)> = query
+        .iter(world)
+        .filter(|(_, s)| keep(s))
+        .map(|(e, s)| (s.seen, e))
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, e)| e).collect()
+}
+
+/// The script states a failed run saved over, put back, newest first.
+fn put_back(world: &mut World, saved_over: Vec<Before>) {
+    for before in saved_over.into_iter().rev() {
+        before.restore(world);
     }
 }
 

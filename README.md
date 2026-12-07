@@ -25,7 +25,7 @@ Patina's compiler crates by path.
 
 ```rust
 use bevy::prelude::*;
-use patina_bevy::{PatinaPlugin, Script, compile};
+use patina_bevy::{PatinaPlugin, Scripts, compile};
 
 fn main() {
     let scripts = compile(&[("spinner.pta", include_str!("spinner.pta"))])
@@ -33,7 +33,7 @@ fn main() {
     App::new()
         .add_plugins((DefaultPlugins, PatinaPlugin::new(scripts)))
         .add_systems(Startup, |mut commands: Commands| {
-            commands.spawn((Transform::default(), Script::new("Spinner")));
+            commands.spawn((Transform::default(), Scripts::new(["Spinner"])));
         })
         .run();
 }
@@ -42,9 +42,10 @@ fn main() {
 - `compile` takes every script file of your game, each as a name and its text. It
   returns the compiled component, or every error with its file, line and column.
 - `PatinaPlugin::new` loads that component. Each `Update`, it runs the scripts of
-  every entity that carries a `Script`.
-- `Script::new("Spinner")` attaches the script `Spinner` to an entity. Remove the
-  component, or despawn the entity, to stop the script.
+  every entity that carries `Scripts`.
+- `Scripts::new(["Spinner"])` attaches the script `Spinner` to an entity. An entity
+  can run several: `Scripts::new(["Spinner", "Mover"])`. Remove the component, or
+  despawn the entity, to stop them.
 
 `examples/spinning.rs` is a windowed scene with three scripted cubes. Run it with
 `cargo run --example spinning --features window`. The `window` feature turns on
@@ -68,7 +69,7 @@ A script is a `script` item. It can hold these members:
 
 - **`let`**: a setting, such as `let speed = 2m/s`. It can't change at run time.
 - **`var`**: state. Each entity has its own copy, which the plugin keeps on the
-  entity's `Script` between frames.
+  entity's `Scripts` between frames.
 - **`fn`**: a function.
 - **`on spawn`**: runs once, the first frame the entity carries the script.
 - **`on update`**: runs every frame.
@@ -78,11 +79,13 @@ Inside a script:
 | Write | Means |
 |---|---|
 | `entity` | the entity the script is on |
-| `entity.translation`, `.rotation`, `.scale` | its `Transform` |
-| `entity.set_translation(to: v)`, `.translate(by: v)` | move it |
-| `entity.rotate_x/y/z(by: a)`, `.set_rotation(to: q)`, `.set_scale(to: v)` | turn and size it |
+| `entity.translation`, `.rotation`, `.scale` | its `Transform`, read |
+| `entity.translation = v`, `entity.scale *= 2.0`, `entity.rotation = q` | its `Transform`, set |
+| `entity.translate(by: v)`, `entity.translation += v` | move it |
+| `entity.rotate_x/y/z(by: a)` | turn it about its own axis |
 | `entity.despawn()` | remove it |
 | `world.spawn(script: "Mover", at: v)` | a new entity at `v` running `Mover` (`""` for none) |
+| `e.Health?`, `world.all(Health)` | another entity's script, and every entity running one (below) |
 | `time.delta`, `time.elapsed` | the last frame's length, and time since start |
 | `keys.pressed(key: .space)`, `keys.just_pressed(key: .key_w)` | the keyboard |
 | `print("…")`, `log.info("…")`, `log.warn("…")` | Bevy's log, under the target `patina` |
@@ -106,6 +109,87 @@ Text can't show a distance directly. Show it as a number of metres instead:
 The rest of the language works too: structs, enums, lists, maps, optionals,
 functions, `fails`, events, `for` and `while`. The grammar is in
 `docs/grammar.md`, and `conformance/core/` has a short example of each rule.
+
+`+=`, `-=`, `*=` and `/=` on a `Transform` field read it, apply the operator and
+set it. The entity they change is worked out once, so write `entity.translation +=
+v` or `e.translation += v` for a handle `e` you hold; `world.spawn(…).translation +=
+v` is refused, since it would spawn twice.
+
+### Several scripts on one entity
+
+An entity runs every script its `Scripts` names, each with its own vars and paused
+calls, even when two scripts have a var of the same name.
+
+```rust
+commands.spawn((Transform::default(), Scripts::new(["Spinner", "Mover"])));
+
+// In a system of yours: start one more script on each entity, and stop one.
+fn swap(mut all: Query<&mut Scripts>) {
+    for mut scripts in &mut all {
+        scripts.add("Steer"); // false if it runs `Steer` already
+        scripts.remove("Mover"); // its vars and paused calls go
+    }
+}
+```
+
+An entity runs a script once: adding a name it already runs does nothing. A script
+added later runs its `on spawn` in the next frame, its vars at their starting values.
+
+### Another entity's scripts
+
+A script reaches another entity's scripts through a handle: one `world.spawn` gave,
+one `world.all` found, or one a var kept.
+
+```
+script Health {
+    pub var hp = 10
+
+    pub fn hit(by: int) -> int {
+        hp -= by
+        if hp <= 0 {
+            entity.despawn()
+        }
+        return hp
+    }
+}
+
+script Turret {
+    var target: Entity? = none
+
+    on update {
+        for e in world.all(Health) {
+            if let h = e.Health? {
+                let left = h.hit(by: 3)
+                log.info("left: {left}")
+            }
+        }
+        if let t = target {
+            if let p: Entity with Health = t {
+                p.Health.hp += 1
+            }
+        }
+    }
+}
+```
+
+- `e.Health?` is the script `Health` on `e`, or `none` when `e` doesn't run it or
+  has been despawned. The build refuses a call until the code has checked, with
+  `if let` or `with`.
+- Through `h`, code calls `Health`'s `pub fn`s and reads its `pub var`s. Through a
+  checked entity (`if let p: Entity with Health = e`), `p.Health.hp = 3` and `+=`
+  set them. Other vars and functions are the script's own.
+- The function runs on that entity: `entity` inside it is the entity it is called
+  on, and what it changes is kept on that entity's `Scripts`.
+- `world.all(Health)` is every entity running `Health`, in the order entities run
+  in. A search by distance (`within:`) is refused: the plugin keeps no place index.
+- A var can keep a handle (`var target: Entity? = none`). Once its entity is
+  despawned, `target.Health?` is `none`.
+- If the entity goes after the check, in the same run (the function despawned it),
+  a later call runs on a fresh copy of the script at its starting values, which is
+  never kept. Nothing traps.
+- A function called on another entity can't `wait`, `start` a call or `emit` an
+  event: the build refuses one that does, naming it. Call it from a handler of its
+  own entity instead.
 
 ### Waiting and tasks
 
@@ -142,8 +226,8 @@ script Fuse {
 - An `on spawn` or `on update` whose code waits starts that code as a call of its
   own, so the handler itself never pauses.
 
-Paused calls are the entity's: they are kept on its `Script` with its vars, and go
-when the script is removed or the entity is despawned. The module tells the plugin
+Paused calls are the script's: they are kept on the entity's `Scripts` with its
+vars, and go when the script is removed or the entity is despawned. The module tells the plugin
 when an entity's calls are next due (`tasks.wake` in `wit/bevy.wit`, in milliseconds),
 and the plugin calls the component's `resume` export for that entity once `Time`
 reaches it. A resumed call that fails is stopped as a handler is: the entity's
@@ -152,8 +236,9 @@ state stays as it was, and its paused calls aren't resumed again.
 ### When a script fails
 
 A handler can fault: an overflow, a failed call nobody handled, or its work budget
-spent. When that happens, the plugin logs a warning and stops the handler. The
-entity's vars stay as they were before the run. The other scripts carry on.
+spent. When that happens, the plugin logs a warning and stops the handler. Every
+script's vars stay as they were before the run: the entity's own, and those of
+other entities' scripts it called. The other scripts carry on.
 
 Changes the handler already made to the world stay made: a translate before the
 fault has happened. The budget is `PatinaPlugin::DEFAULT_FUEL`, about ten million
@@ -163,9 +248,16 @@ instructions per handler. Change it with `PatinaPlugin::with_fuel`.
 
 The scripts run in the `PatinaSet` system set on `Update`. To order your own
 systems around them, use `.before(PatinaSet)` or `.after(PatinaSet)`. Within a
-frame, each entity runs its `on spawn` (the first time), then its `on update`.
-Then each entity's paused calls that are due run. An entity a script spawns
-starts on the next frame.
+frame:
+
+1. Entities run in the order the plugin first saw them carry `Scripts`; entities
+   first seen in the same frame run in `Entity` order.
+2. On each entity, first every newly added script's `on spawn`, then every script's
+   `on update`, each in the order the scripts were added.
+3. Then each entity's paused calls that are due run, entity by entity in the same
+   order.
+
+An entity a script spawns starts on the next frame.
 
 ## Giving scripts a new host member
 
@@ -222,12 +314,12 @@ The core carries these WIT types:
 
 - **Waiting for an event or a change.** A script can wait for a time or a
   condition, but not `wait` on an event or a var's change: the build refuses it.
-- **Another entity's script.** A script can move and despawn any entity it holds,
-  but it can't read or call the vars and functions of another entity's script.
-- **One script per entity.** An entity carries one `Script`. To give an entity two
-  behaviours, write them as one script or use child entities.
-- **Setting a property directly.** You can't write `entity.translation = v`. Use the
-  setter: `entity.set_translation(to: v)`.
+- **Hits.** There is no physics in the plugin, so no handle comes from a hit or a
+  ray: add one as a host member returning an `Entity`, and the rest works.
+- **Searching by distance.** `world.all(Health, within: 5m, of: v)` is refused. Find
+  them all and measure each.
+- **Waiting in a call on another entity.** A function called on another entity runs
+  inside the caller's handler, so it can't wait, start a call or emit an event.
 - **Components and resources beyond those above.** Each one is a host member to
   add (see the previous section).
 - **Hot reload.** You can compile new scripts while the game runs, but the plugin

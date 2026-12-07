@@ -25,24 +25,31 @@ struct Quat {
 
 // ---- The entity a script is on -----------------------------------------------
 
-// Its `Transform`.
+// Its `Transform`, read and set: `entity.translation = v`, and `+=`, `-=`, `*=`
+// and `/=` read it, apply the operator and set it.
 host let Entity.translation: Vec3 = "Transform.translation"
-host fn Entity.set_translation(to: Vec3) = "Transform.set_translation"
+host set Entity.translation: Vec3 = "Transform.set_translation"
+host let Entity.rotation: Quat = "Transform.rotation"
+host set Entity.rotation: Quat = "Transform.set_rotation"
+host let Entity.scale: Vec3 = "Transform.scale"
+host set Entity.scale: Vec3 = "Transform.set_scale"
 // Move it by `by`.
 host fn Entity.translate(by: Vec3) = "Transform.translate"
-host let Entity.rotation: Quat = "Transform.rotation"
-host fn Entity.set_rotation(to: Quat) = "Transform.set_rotation"
 // Turn it about its own axis.
 host fn Entity.rotate_x(by: angle) = "Transform.rotate_x"
 host fn Entity.rotate_y(by: angle) = "Transform.rotate_y"
 host fn Entity.rotate_z(by: angle) = "Transform.rotate_z"
-host let Entity.scale: Vec3 = "Transform.scale"
-host fn Entity.set_scale(to: Vec3) = "Transform.set_scale"
 // Remove it, and its children.
 host fn Entity.despawn() = "Entities.despawn"
 
 // ---- The world ---------------------------------------------------------------
 
+// Another entity's scripts: `e.Health?` is the script `Health` on `e`, or none
+// when `e` has gone or doesn't run it; `if let h = e.Health? { h.hit(by: 2) }`
+// calls its `pub fn`s and reads its `pub var`s, and `if let p: Entity with Health =
+// e { p.Health.hp = 3 }` sets one. `world.all(Health)` is every entity that runs
+// `Health`, in the order entities run in. A var may keep a handle (`var target:
+// Entity? = none`); one whose entity has gone reads no scripts.
 host type World: unit
 host let world: World = "bevy:world"
 // A new entity at `at` running the script component `script` (none for `""`).

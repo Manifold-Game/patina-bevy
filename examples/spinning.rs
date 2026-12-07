@@ -7,7 +7,7 @@
 //! ```
 
 use bevy::prelude::*;
-use patina_bevy::{PatinaPlugin, Script, compile};
+use patina_bevy::{PatinaPlugin, Scripts, compile};
 
 const STEER: &str = r#"
 script Steer {
@@ -15,10 +15,10 @@ script Steer {
 
     on update {
         if keys.pressed(key: .arrow_left) {
-            entity.translate(by: .west * (speed * time.delta))
+            entity.translation += .west * (speed * time.delta)
         }
         if keys.pressed(key: .arrow_right) {
-            entity.translate(by: .east * (speed * time.delta))
+            entity.translation += .east * (speed * time.delta)
         }
     }
 }
@@ -61,7 +61,7 @@ fn scene(
             Mesh3d(cube.clone()),
             MeshMaterial3d(materials.add(StandardMaterial::from(color))),
             Transform::from_translation(at),
-            Script::new(script),
+            Scripts::new([script]),
         ));
     }
     commands.spawn((

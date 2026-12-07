@@ -85,15 +85,19 @@ interface log {
     warn: func(msg: string);
 }
 
-/// Each script component's state, which the plugin keeps on its entity (see
+/// Each script's state, which the plugin keeps on its entity's `Scripts` (see
 /// `guest.instances` in host.json). Scripts never call these: the module does.
 interface instances {
+    /// The state of script `unit` on the entity, or none when it doesn't run it.
     load: func(unit: string, handle: u64) -> option<list<u8>>;
     save: func(unit: string, handle: u64, state: list<u8>);
+    /// Every entity that runs script `unit`, in the order entities run in:
+    /// `world.all(Unit)`.
+    all: func(unit: string) -> list<u64>;
 }
 
 /// When an entity's paused calls are next due, which the plugin keeps on its
-/// `Script`. The module calls it; scripts never do.
+/// `Scripts`. The module calls it; scripts never do.
 interface tasks {
     /// The earliest time, in milliseconds since the app started, a paused call of
     /// the entity waits for: -1 when none waits, 0 for the next resume.

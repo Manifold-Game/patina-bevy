@@ -43,3 +43,42 @@ fn the_readmes_waiting_script_compiles() {
         patina_bevy::compile(&[("fuse.pta", fuse.as_str())]).unwrap_or_else(|e| panic!("{e}"));
     assert!(compiled.script("Fuse").is_some());
 }
+
+#[test]
+fn the_readmes_other_entity_example_compiles() {
+    let scripts = readme_scripts();
+    let example = scripts
+        .iter()
+        .find(|s| s.contains("script Turret"))
+        .expect("the README's example of another entity's scripts");
+    let compiled =
+        patina_bevy::compile(&[("turret.pta", example.as_str())]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(compiled.script("Turret").is_some() && compiled.script("Health").is_some());
+}
+
+/// Finds every `Health` within 5 m: a generic host knows no entity's place.
+const NEAR: &str = r#"
+script Health {
+    pub var hp = 10
+
+    pub fn heal() {
+        hp += 1
+    }
+}
+
+script Healer {
+    on update {
+        for e in world.all(Health, within: 5m, of: entity.translation) {
+            if let h = e.Health? {
+                h.heal()
+            }
+        }
+    }
+}
+"#;
+
+#[test]
+fn a_query_by_distance_is_refused_with_its_reason() {
+    let e = patina_bevy::compile(&[("near.pta", NEAR)]).expect_err("refused");
+    assert!(e.errors.iter().any(|m| m.contains("by distance")), "{e}");
+}
