@@ -1,0 +1,5 @@
+# Bevy 0.20 needs Rust 1.97. The pin is this workspace's alone: the core's crates
+# build on 1.96 and stay there, and this workspace compiles them with 1.97.
+[toolchain]
+channel = "1.97.1"
+components = ["clippy", "rustfmt"]

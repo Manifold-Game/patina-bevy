@@ -17,8 +17,9 @@ script Spinner {
 }
 ```
 
-Bevy 0.19.1. The crate is in the Patina repository, in `hosts/bevy`. It is its own
-Cargo workspace, and depends on Patina's compiler crates by path.
+Bevy 0.20.1, on Rust 1.97 (`hosts/bevy/rust-toolchain.toml`). The crate is in the
+Patina repository, in `hosts/bevy`. It is its own Cargo workspace, and depends on
+Patina's compiler crates by path.
 
 ## Quick start
 

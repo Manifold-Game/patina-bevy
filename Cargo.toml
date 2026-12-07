@@ -16,11 +16,12 @@ patina-host = { path = "../../crates/patina-host" }
 patina-link = { path = "../../crates/patina-link" }
 patina-sema = { path = "../../crates/patina-sema" }
 patina-syntax = { path = "../../crates/patina-syntax" }
-# Bevy, pinned. 0.19.1 is the newest release on the toolchain the core pins (Rust
-# 1.96): 0.20.1, the current one, needs Rust 1.97. No default features: the plugin
-# needs the ECS, transforms, time, input and logging, never a renderer or a window.
-# The windowed example turns those on for itself.
-bevy = { version = "=0.19.1", default-features = false, features = ["std", "bevy_log", "keyboard"] }
+# Bevy, pinned. 0.20 needs Rust 1.97, which this workspace's `rust-toolchain.toml`
+# pins; the core's crates stay on the toolchain they pin (1.96) and build here with
+# 1.97. No default features: the plugin needs the ECS, transforms, time, input and
+# logging, never a renderer or a window. The windowed example turns those on for
+# itself.
+bevy = { version = "=0.20.1", default-features = false, features = ["std", "bevy_log", "keyboard"] }
 wasmtime = { version = "48.0.6", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
 
 [[example]]
