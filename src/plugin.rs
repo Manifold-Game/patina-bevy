@@ -1,10 +1,12 @@
 //! The plugin: a game's compiled scripts loaded through wasmtime, and run on the
-//! entities that carry them each frame.
+//! entities that carry them each frame. After the frame's handlers, each entity's
+//! paused calls (`wait`, `start`) that are due by Bevy's `Time` are resumed.
 
 use bevy::app::{App, Plugin, Update};
 use bevy::ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy::log::warn;
 use bevy::prelude::{Component, Entity, Mut, Resource, World};
+use bevy::time::Time;
 use wasmtime::component::{Component as WasmComponent, InstancePre, Linker, TypedFunc};
 use wasmtime::{Config, Engine, Store};
 
@@ -14,15 +16,20 @@ use crate::host::{self, HostState};
 /// A script component on an entity: the entity runs the script `name` declares
 /// (`script Spinner { … }`) while it carries this.
 ///
-/// Each entity has its own copy of the script's vars, kept here between frames.
-/// Insert it to start the script (its `on spawn` runs, then `on update` each frame),
-/// and remove it, or despawn the entity, to stop it. An entity carries one script.
+/// Each entity has its own copy of the script's vars and paused calls, kept here
+/// between frames. Insert it to start the script (its `on spawn` runs, then `on
+/// update` each frame), and remove it, or despawn the entity, to stop it and its
+/// paused calls. An entity carries one script.
 #[derive(Component, Clone, Debug)]
 pub struct Script {
     name: String,
-    /// The script's vars between runs, as the module wrote them; empty until its
-    /// first run.
+    /// The script's vars and paused calls between runs, as the module wrote them;
+    /// empty until its first run.
     pub(crate) state: Vec<u8>,
+    /// When the script's paused calls are next due, in milliseconds of `Time`'s
+    /// elapsed time, as the module last said (`tasks.wake`): -1 when none waits, 0
+    /// at the next frame.
+    pub(crate) wake: i64,
     spawned: bool,
 }
 
@@ -32,6 +39,7 @@ impl Script {
         Script {
             name: name.into(),
             state: Vec::new(),
+            wake: -1,
             spawned: false,
         }
     }
@@ -90,9 +98,13 @@ impl Plugin for PatinaPlugin {
     }
 }
 
-/// The component's entry export: `run(entry: string, handle: u64) -> s64`, the
-/// handle an entity's bits.
-type Entry = TypedFunc<(String, u64), (i64,)>;
+/// The component's exports: `run(entry: string, handle: u64) -> s64`, the handle
+/// an entity's bits, and `resume(handle: u64, now: s64)`, `now` in milliseconds.
+#[derive(Clone, Copy)]
+struct Exports {
+    run: TypedFunc<(String, u64), (i64,)>,
+    resume: TypedFunc<(u64, i64), ()>,
+}
 
 /// The scripts' component, instantiated, and what a run needs.
 #[derive(Resource)]
@@ -101,7 +113,7 @@ struct Runtime {
     fuel: u64,
     pre: InstancePre<HostState>,
     store: Store<HostState>,
-    run: Entry,
+    exports: Exports,
 }
 
 impl Runtime {
@@ -113,18 +125,39 @@ impl Runtime {
         let mut linker = Linker::new(&engine);
         host::add_to_linker(&mut linker)?;
         let pre = linker.instantiate_pre(&component)?;
-        let (store, run) = instantiate(&pre, fuel)?;
+        let (store, exports) = instantiate(&pre, fuel)?;
         Ok(Runtime {
             compiled,
             fuel,
             pre,
             store,
-            run,
+            exports,
         })
     }
 
-    /// Run each script's handlers once, for this frame.
+    /// Run each script's handlers once, for this frame, then the paused calls due
+    /// by now.
     fn frame(&mut self, world: &mut World) {
+        self.handlers(world);
+        let now = world
+            .get_resource::<Time>()
+            .map_or(0, |t| t.elapsed().as_millis() as i64);
+        let mut query = world.query::<(Entity, &Script)>();
+        let due: Vec<Entity> = query
+            .iter(world)
+            .filter(|(_, s)| (0..=now).contains(&s.wake))
+            .map(|(e, _)| e)
+            .collect();
+        for entity in due {
+            // Despawned by a call resumed before it.
+            if world.get::<Script>(entity).is_some() {
+                self.resume(world, entity, now);
+            }
+        }
+    }
+
+    /// Run each script's handlers once.
+    fn handlers(&mut self, world: &mut World) {
         let mut query = world.query::<(Entity, &Script)>();
         let carried: Vec<(Entity, String, bool)> = query
             .iter(world)
@@ -161,32 +194,59 @@ impl Runtime {
     /// fresh instance, since a trap leaves the old one unusable.
     fn call(&mut self, world: &mut World, entry: &str, entity: Entity) {
         let fuel = self.fuel;
-        let run = &self.run;
+        let run = self.exports.run;
         let done = HostState::lend(&mut self.store, world, |store| {
             store.set_fuel(fuel)?;
             run.call(store, (entry.to_string(), entity.to_bits()))
         });
         if let Err(e) = done {
             warn!("the script `{entry}` on {entity} failed: {e:#}");
-            match instantiate(&self.pre, self.fuel) {
-                Ok((store, run)) => (self.store, self.run) = (store, run),
-                Err(e) => warn!("the Patina scripts don't load again: {e:#}"),
+            self.restart();
+        }
+    }
+
+    /// Resume `entity`'s paused calls due at `now`. One that fails leaves the
+    /// entity's state as it was, as a failed handler does, and its paused calls
+    /// are not resumed again: they wait until the script is inserted afresh.
+    fn resume(&mut self, world: &mut World, entity: Entity, now: i64) {
+        let fuel = self.fuel;
+        let resume = self.exports.resume;
+        let done = HostState::lend(&mut self.store, world, |store| {
+            store.set_fuel(fuel)?;
+            resume.call(store, (entity.to_bits(), now))
+        });
+        if let Err(e) = done {
+            warn!("a paused call on {entity} failed: {e:#}");
+            if let Some(mut s) = world.get_mut::<Script>(entity) {
+                s.wake = -1;
             }
+            self.restart();
+        }
+    }
+
+    /// A fresh instance after a trap, which leaves the old one unusable.
+    fn restart(&mut self) {
+        match instantiate(&self.pre, self.fuel) {
+            Ok((store, exports)) => (self.store, self.exports) = (store, exports),
+            Err(e) => warn!("the Patina scripts don't load again: {e:#}"),
         }
     }
 }
 
-/// A fresh instance of the scripts' component, and its entry. Starting it spends
+/// A fresh instance of the scripts' component, and its exports. Starting it spends
 /// fuel too, from a handler's share.
 fn instantiate(
     pre: &InstancePre<HostState>,
     fuel: u64,
-) -> wasmtime::Result<(Store<HostState>, Entry)> {
+) -> wasmtime::Result<(Store<HostState>, Exports)> {
     let mut store = Store::new(pre.engine(), HostState::default());
     store.set_fuel(fuel)?;
     let instance = pre.instantiate(&mut store)?;
-    let run = instance.get_typed_func(&mut store, "run")?;
-    Ok((store, run))
+    let exports = Exports {
+        run: instance.get_typed_func(&mut store, "run")?,
+        resume: instance.get_typed_func(&mut store, "resume")?,
+    };
+    Ok((store, exports))
 }
 
 /// The system: every script, once.

@@ -14,7 +14,9 @@
 //!
 //! [`compile`] turns a game's scripts into one WebAssembly component;
 //! [`PatinaPlugin`] loads it and, each `Update`, runs the handlers of every entity
-//! carrying a [`Script`]. Each entity keeps its own copy of its script's vars.
+//! carrying a [`Script`], then resumes the paused calls (`wait`, `start`) that
+//! Bevy's `Time` has made due. Each entity keeps its own copy of its script's vars
+//! and paused calls.
 //! The README covers writing scripts and giving them new host members.
 
 pub mod compile;

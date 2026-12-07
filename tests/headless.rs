@@ -229,3 +229,86 @@ fn a_script_that_never_ends_is_stopped_and_the_rest_go_on() {
         "the spinner never missed a frame"
     );
 }
+
+const FUSE: &str = r#"
+script Fuse {
+    on spawn {
+        wait 1s
+        entity.despawn()
+    }
+}
+"#;
+
+#[test]
+fn a_script_waits_a_second_by_bevys_time_then_despawns() {
+    let mut app = app(&[("fuse.pta", FUSE)], PatinaPlugin::DEFAULT_FUEL);
+    let e = app
+        .world_mut()
+        .spawn((Transform::default(), Script::new("Fuse")))
+        .id();
+    app.update();
+    let lit = elapsed(&app);
+    for _ in 0..30 {
+        app.update();
+        if app.world().get_entity(e).is_err() {
+            let waited = elapsed(&app) - lit;
+            assert!(
+                (1.0..1.0 + STEP.as_secs_f32() + 1e-3).contains(&waited),
+                "gone {waited}s after it was lit"
+            );
+            return;
+        }
+        assert!(elapsed(&app) - lit < 1.0, "still there after a second");
+    }
+    panic!("the fuse never went off");
+}
+
+const PULSE: &str = r#"
+script Pulse {
+    var beats = 0
+    var running: Task? = none
+
+    fn beat() {
+        while true {
+            wait 0.25s
+            beats += 1
+            entity.translate(by: .east * 1m)
+        }
+    }
+
+    on spawn {
+        running = start beat()
+    }
+
+    on update {
+        if beats >= 3 {
+            running?.cancel()
+            running = none
+        }
+    }
+}
+"#;
+
+#[test]
+fn each_entity_keeps_its_own_paused_calls_until_cancelled() {
+    let mut app = app(&[("pulse.pta", PULSE)], PatinaPlugin::DEFAULT_FUEL);
+    let a = app
+        .world_mut()
+        .spawn((Transform::default(), Script::new("Pulse")))
+        .id();
+    for _ in 0..4 {
+        app.update();
+    }
+    let b = app
+        .world_mut()
+        .spawn((Transform::default(), Script::new("Pulse")))
+        .id();
+    let x = |app: &App, e: Entity| transform(app, e).map(|t| t.translation.x);
+    assert_eq!(x(&app, a), Some(1.0), "a beat after a quarter second");
+    assert_eq!(x(&app, b), Some(0.0), "b hasn't started");
+    for _ in 0..30 {
+        app.update();
+    }
+    assert_eq!(x(&app, a), Some(3.0), "three beats, then cancelled");
+    assert_eq!(x(&app, b), Some(3.0), "and b on its own clock");
+}

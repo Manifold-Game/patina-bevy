@@ -92,8 +92,17 @@ interface instances {
     save: func(unit: string, handle: u64, state: list<u8>);
 }
 
+/// When an entity's paused calls are next due, which the plugin keeps on its
+/// `Script`. The module calls it; scripts never do.
+interface tasks {
+    /// The earliest time, in milliseconds since the app started, a paused call of
+    /// the entity waits for: -1 when none waits, 0 for the next resume.
+    wake: func(handle: u64, at: s64);
+}
+
 /// A mod's component, as the plugin runs it: `run` runs a handler by its
-/// qualified name (`Spinner.update`) for an entity.
+/// qualified name (`Spinner.update`) for an entity, and `resume` runs the entity's
+/// paused calls that are due at `now` (milliseconds since the app started).
 world script {
     import transform;
     import entities;
@@ -101,5 +110,7 @@ world script {
     import keyboard;
     import log;
     import instances;
+    import tasks;
     export run: func(entry: string, handle: u64) -> s64;
+    export resume: func(handle: u64, now: s64);
 }

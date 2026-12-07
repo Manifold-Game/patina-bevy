@@ -162,6 +162,12 @@
     "instances": {
       "load": "patina:bevy/instances#load",
       "save": "patina:bevy/instances#save"
+    },
+    "tasks": {
+      "resume": "resume",
+      "wake": "patina:bevy/tasks#wake",
+      "rate": 1000,
+      "cancel": "Task.cancel"
     }
   },
   "surface": {

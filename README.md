@@ -106,6 +106,48 @@ The rest of the language works too: structs, enums, lists, maps, optionals,
 functions, `fails`, events, `for` and `while`. The grammar is in
 `docs/grammar.md`, and `conformance/core/` has a short example of each rule.
 
+### Waiting and tasks
+
+A script can wait for a time, and run a call alongside the frame:
+
+```
+script Fuse {
+    var running: Task? = none
+
+    on spawn {
+        running = start burn()
+    }
+
+    fn burn() {
+        wait 1s
+        entity.despawn()
+    }
+
+    on update {
+        if keys.just_pressed(key: .space) {
+            running?.cancel()
+        }
+    }
+}
+```
+
+- `wait 1s` pauses the call. Times are Bevy's `Time`: the call goes on in the first
+  frame whose elapsed time has reached it, after that frame's handlers.
+- `wait until c` checks `c` each frame, and `wait first { … }` takes the arm that
+  ends first and cancels the others.
+- `start f()` runs `f` alongside its caller and gives its `Task`. A started call's
+  first stretch runs at the end of the frame that started it. `task.cancel()` stops
+  it at the end of the frame.
+- An `on spawn` or `on update` whose code waits starts that code as a call of its
+  own, so the handler itself never pauses.
+
+Paused calls are the entity's: they are kept on its `Script` with its vars, and go
+when the script is removed or the entity is despawned. The module tells the plugin
+when an entity's calls are next due (`tasks.wake` in `wit/bevy.wit`, in milliseconds),
+and the plugin calls the component's `resume` export for that entity once `Time`
+reaches it. A resumed call that fails is stopped as a handler is: the entity's
+state stays as it was, and its paused calls aren't resumed again.
+
 ### When a script fails
 
 A handler can fault: an overflow, a failed call nobody handled, or its work budget
@@ -121,7 +163,8 @@ instructions per handler. Change it with `PatinaPlugin::with_fuel`.
 The scripts run in the `PatinaSet` system set on `Update`. To order your own
 systems around them, use `.before(PatinaSet)` or `.after(PatinaSet)`. Within a
 frame, each entity runs its `on spawn` (the first time), then its `on update`.
-An entity a script spawns starts on the next frame.
+Then each entity's paused calls that are due run. An entity a script spawns
+starts on the next frame.
 
 ## Giving scripts a new host member
 
@@ -176,8 +219,8 @@ The core carries these WIT types:
 
 ## What isn't supported yet
 
-- **Waiting** (`wait 1s`) and tasks. A script that waits is refused when it
-  compiles.
+- **Waiting for an event or a change.** A script can wait for a time or a
+  condition, but not `wait` on an event or a var's change: the build refuses it.
 - **Another entity's script.** A script can move and despawn any entity it holds,
   but it can't read or call the vars and functions of another entity's script.
 - **One script per entity.** An entity carries one `Script`. To give an entity two

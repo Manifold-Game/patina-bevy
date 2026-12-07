@@ -19,3 +19,27 @@ fn the_examples_compile() {
     let mover = compiled.script("Mover").expect("Mover");
     assert_eq!(mover.on_spawn.as_deref(), Some("Mover.spawn"));
 }
+
+/// The scripts in the README's code blocks that are whole `script` items.
+fn readme_scripts() -> Vec<String> {
+    let readme = include_str!("../README.md");
+    readme
+        .split("```")
+        .skip(1)
+        .step_by(2)
+        .filter(|block| block.trim_start().starts_with("script "))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn the_readmes_waiting_script_compiles() {
+    let scripts = readme_scripts();
+    let fuse = scripts
+        .iter()
+        .find(|s| s.contains("script Fuse"))
+        .expect("the README's waiting example");
+    let compiled =
+        patina_bevy::compile(&[("fuse.pta", fuse.as_str())]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(compiled.script("Fuse").is_some());
+}

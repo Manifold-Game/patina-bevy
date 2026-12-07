@@ -82,3 +82,9 @@ host fn Log.warn(msg: string) = "Log.warn"
 // The script component was added to its entity: heard once, before its first
 // `on update`.
 host event spawn() = "Script.spawn"
+
+// ---- Tasks -------------------------------------------------------------------
+
+// Stop a started task: it unwinds at the entity's next resume. The plugin's
+// backend answers it.
+host fn Task.cancel() = "Task.cancel"

@@ -175,6 +175,7 @@ pub(crate) fn add_to_linker(linker: &mut Linker<HostState>) -> Result<()> {
     entity_fns(&mut linker.instance("patina:bevy/entities@0.1.0")?)?;
     resource_fns(linker)?;
     instance_fns(&mut linker.instance("patina:bevy/instances@0.1.0")?)?;
+    task_fns(&mut linker.instance("patina:bevy/tasks@0.1.0")?)?;
     Ok(())
 }
 
@@ -301,6 +302,22 @@ fn instance_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
             && script.name() == unit
         {
             script.state = state;
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// When an entity's paused calls are next due, kept on its [`Script`]: the module
+/// says so at the end of a run or a resume that changed it, and the plugin
+/// resumes the entity once `Time` reaches it.
+fn task_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
+    i.func_wrap("wake", |mut s, (e, at): (u64, i64)| {
+        let world = s.data_mut().world();
+        if let Some(e) = entity(e)
+            && let Some(mut script) = world.get_mut::<Script>(e)
+        {
+            script.wake = at;
         }
         Ok(())
     })?;
