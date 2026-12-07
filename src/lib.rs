@@ -18,6 +18,8 @@
 //! Bevy's `Time` has made due. An entity may run several scripts, and each script
 //! on each entity keeps its own copy of its vars and paused calls. A script reaches
 //! another entity's scripts through its handle (`if let h = e.Health? { … }`).
+//! Bevy fires its `signal` event at an entity's scripts, and swaps a running
+//! game's scripts for a new build of them, through [`PatinaControl`].
 //! The README covers writing scripts and giving them new host members.
 
 pub mod compile;
@@ -26,5 +28,7 @@ mod plugin;
 mod scripts;
 
 pub use compile::{CompileError, Compiled, ScriptInfo, compile};
-pub use plugin::{PatinaPlugin, PatinaSet};
+pub use patina_link::carry::Carried;
+pub use patina_link::generic::Payload;
+pub use plugin::{PatinaControl, PatinaPlugin, PatinaSet};
 pub use scripts::Scripts;

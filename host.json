@@ -159,6 +159,7 @@
     "world": "patina:bevy/script",
     "entry": "run",
     "print": "Log.info",
+    "fire": "fire",
     "instances": {
       "load": "patina:bevy/instances#load",
       "save": "patina:bevy/instances#save",
@@ -173,6 +174,20 @@
   },
   "surface": {
     "version": 1,
+    "events": {
+      "signal": {
+        "values": [
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "value",
+            "type": "float"
+          }
+        ]
+      }
+    },
     "kinds": {
       "script": {
         "class": "attached",

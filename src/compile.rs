@@ -12,6 +12,7 @@ use std::sync::Arc;
 use patina_backend::{HostBackend, PreludeSource, ShapeLedger};
 use patina_db::Db;
 use patina_host::{HostBundle, WitSources};
+use patina_link::carry::Carried;
 use patina_link::generic::{GenericBackend, GenericLinked};
 use patina_sema::{Diagnostic, UnitSig};
 
@@ -48,6 +49,10 @@ pub fn backend() -> GenericBackend {
 pub struct Compiled {
     component: Vec<u8>,
     scripts: Vec<ScriptInfo>,
+    /// What the link said of the scripts' vars and waits, which another build's
+    /// state is carried by ([`Compiled::carried_from`]); none for a component built
+    /// earlier ([`Compiled::from_parts`]).
+    linked: Option<GenericLinked>,
 }
 
 /// One script component, as the plugin runs it.
@@ -65,7 +70,23 @@ impl Compiled {
     /// A component built earlier (by [`compile`], in a build script) and its
     /// scripts.
     pub fn from_parts(component: Vec<u8>, scripts: Vec<ScriptInfo>) -> Compiled {
-        Compiled { component, scripts }
+        Compiled {
+            component,
+            scripts,
+            linked: None,
+        }
+    }
+
+    /// What these scripts make of the state `old`'s saved, as their code carries it
+    /// when it is swapped in ([`crate::PatinaControl::swap`]): a note for each var
+    /// widened, renamed, started again, added or dropped, and for each function
+    /// whose paused calls are dropped. Nothing when either was built earlier
+    /// ([`Compiled::from_parts`]).
+    pub fn carried_from(&self, old: &Compiled) -> Vec<Carried> {
+        match (&self.linked, &old.linked) {
+            (Some(new), Some(old)) => new.carried_from(old),
+            _ => Vec::new(),
+        }
     }
 
     /// The component's bytes.
@@ -123,12 +144,12 @@ pub fn compile<N: AsRef<str>, T: AsRef<str>>(scripts: &[(N, T)]) -> Result<Compi
         Some(linked) if errors.is_empty() => linked,
         _ => return Err(CompileError { errors }),
     };
-    let units = GenericLinked::of(&linked)
-        .map(|g| g.units.clone())
-        .unwrap_or_default();
+    let generic = GenericLinked::of(&linked).cloned();
+    let units = generic.as_ref().map(|g| g.units.clone()).unwrap_or_default();
     Ok(Compiled {
         component: linked.component,
         scripts: units.iter().filter(|u| u.is_attached()).map(info).collect(),
+        linked: generic,
     })
 }
 

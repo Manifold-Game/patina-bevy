@@ -105,8 +105,12 @@ interface tasks {
 }
 
 /// A mod's component, as the plugin runs it: `run` runs a handler by its
-/// qualified name (`Spinner.update`) for an entity, and `resume` runs the entity's
-/// paused calls that are due at `now` (milliseconds since the app started).
+/// qualified name (`Spinner.update`) for an entity, `resume` runs the entity's
+/// paused calls that are due at `now` (milliseconds since the app started), and
+/// `fire` gives the entity's scripts an event of Bevy's (`signal`, in host.json's
+/// `surface.events`): their handlers of it run, and their paused calls that wait
+/// for it wake. `payload` is the event's values, as `patina_link::generic::Payload`
+/// writes them.
 world script {
     import transform;
     import entities;
@@ -117,4 +121,5 @@ world script {
     import tasks;
     export run: func(entry: string, handle: u64) -> s64;
     export resume: func(handle: u64, now: s64);
+    export fire: func(event: string, handle: u64, payload: list<u8>);
 }

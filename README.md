@@ -233,6 +233,64 @@ and the plugin calls the component's `resume` export for that entity once `Time`
 reaches it. A resumed call that fails is stopped as a handler is: the entity's
 state stays as it was, and its paused calls aren't resumed again.
 
+### Signals from the game
+
+Bevy fires one event of its own at an entity's scripts, `signal`, with a name and a
+number (`surface.events` in `host.json`). A system fires it through the
+`PatinaControl` resource:
+
+```rust
+fn hit(mut control: ResMut<PatinaControl>, target: Single<Entity, With<Scripts>>) {
+    control.fire(*target, "signal", Payload::new().string("hit").float(2.5));
+}
+```
+
+```
+script Guard {
+    on signal(name: string, value: float) {
+        entity.translate(by: .east * 1m)
+    }
+
+    fn watch() {
+        let s = wait signal
+        entity.translate(by: .up * (s.value * 1m))
+    }
+
+    on spawn {
+        start watch()
+    }
+}
+```
+
+Each script on the entity hears it with `on signal`, and each of their paused calls
+that waits for it (`wait signal`, or an arm of `wait first`) wakes with its values,
+after the frame's handlers. A script's own events (`emit`) wake its entity's waits
+too. `Payload` writes the values in the order the event declares them.
+
+### Swapping a running game's scripts
+
+Compile the scripts again while the game runs, and hand the result to
+`PatinaControl::swap`: the next frame runs the new code.
+
+```rust
+let edited = patina_bevy::compile(&[("counter.pta", text)])?;
+control.swap(edited);
+// later: what the swap did, for the game to show
+for note in control.take_notes() {
+    info!("{}", note.message());
+}
+```
+
+Each script on each entity keeps its state. Its vars go across by name: a var of the
+same type keeps its value, an `int` made a `float` and a `T` made a `T?` keep theirs
+widened, a var renamed with `was` (`var total = 0.0 was count`) keeps the old name's,
+and any other change of type starts the var again. Its paused calls go on in the new
+code from the wait they are at, when the new code has that wait (the same function,
+the same place in it, the same locals); else they are dropped. A script whose
+`on spawn` ran doesn't run it again. `take_notes` says what changed: each var
+widened, renamed, started again, added or dropped, and each function whose paused
+calls were dropped. Code that doesn't load is warned of, and the old code runs on.
+
 ### When a script fails
 
 A handler can fault: an overflow, a failed call nobody handled, or its work budget
@@ -254,8 +312,11 @@ frame:
    first seen in the same frame run in `Entity` order.
 2. On each entity, first every newly added script's `on spawn`, then every script's
    `on update`, each in the order the scripts were added.
-3. Then each entity's paused calls that are due run, entity by entity in the same
+3. Then each `signal` fired through `PatinaControl`, in the order it was fired.
+4. Then each entity's paused calls that are due run, entity by entity in the same
    order.
+
+A swap of the scripts' code comes before all of it.
 
 An entity a script spawns starts on the next frame.
 
@@ -312,8 +373,9 @@ The core carries these WIT types:
 
 ## What isn't supported yet
 
-- **Waiting for an event or a change.** A script can wait for a time or a
-  condition, but not `wait` on an event or a var's change: the build refuses it.
+- **Waiting for a change, or for another entity's event.** A script can wait for a
+  time, a condition, its entity's own events and `signal`, but not for a var's change
+  or an event of another entity's script: the build refuses it.
 - **Hits.** There is no physics in the plugin, so no handle comes from a hit or a
   ray: add one as a host member returning an `Entity`, and the rest works.
 - **Searching by distance.** `world.all(Health, within: 5m, of: v)` is refused. Find
@@ -322,7 +384,7 @@ The core carries these WIT types:
   inside the caller's handler, so it can't wait, start a call or emit an event.
 - **Components and resources beyond those above.** Each one is a host member to
   add (see the previous section).
-- **Hot reload.** You can compile new scripts while the game runs, but the plugin
-  doesn't swap them in yet. When it does, a script whose vars changed (one added,
-  removed or retyped) will start each entity's copy at its starting values: the
-  state's format is checked, but not migrated.
+- **Watching the script files.** `PatinaControl::swap` takes new code, but the plugin
+  doesn't watch `scripts/` for saves: a game compiles and swaps when it chooses.
+- **Carrying a struct field by field.** A var whose struct changed, or whose enum
+  gained a case, starts again rather than keeping the fields that stayed.
