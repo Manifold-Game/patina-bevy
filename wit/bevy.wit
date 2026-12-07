@@ -1,0 +1,105 @@
+package patina:bevy@0.1.0;
+
+/// The values Bevy and a script share.
+interface types {
+    /// Bevy's `Vec3`: a translation, an offset or a scale.
+    record vec3 {
+        x: f32,
+        y: f32,
+        z: f32,
+    }
+
+    /// Bevy's `Quat`: a rotation.
+    record quat {
+        x: f32,
+        y: f32,
+        z: f32,
+        w: f32,
+    }
+
+    /// The keys a script reads, each a Bevy `KeyCode` of the same name.
+    enum key {
+        arrow-left,
+        arrow-right,
+        arrow-up,
+        arrow-down,
+        space,
+        enter,
+        escape,
+        key-a,
+        key-d,
+        key-s,
+        key-w,
+    }
+}
+
+/// An entity's `Transform`. Each function takes the entity (`Entity::to_bits`);
+/// one with no `Transform` reads as the identity and ignores writes.
+interface transform {
+    use types.{vec3, quat};
+
+    translation: func(entity: u64) -> vec3;
+    set-translation: func(entity: u64, to: vec3);
+    /// Add `by` to the translation.
+    translate: func(entity: u64, by: vec3);
+    rotation: func(entity: u64) -> quat;
+    set-rotation: func(entity: u64, to: quat);
+    /// Turn about the entity's own axis, by `angle` radians.
+    rotate-x: func(entity: u64, angle: f32);
+    rotate-y: func(entity: u64, angle: f32);
+    rotate-z: func(entity: u64, angle: f32);
+    scale: func(entity: u64) -> vec3;
+    set-scale: func(entity: u64, to: vec3);
+}
+
+/// Making and removing entities.
+interface entities {
+    use types.{vec3};
+
+    /// A new entity with a `Transform` at `at`, running the script component
+    /// `script` (none when it is empty).
+    spawn: func(script: string, at: vec3) -> u64;
+    /// Remove the entity, and its children.
+    despawn: func(entity: u64);
+}
+
+/// The `Time` resource.
+interface time {
+    /// Seconds since the last frame.
+    delta: func() -> f32;
+    /// Seconds since the app started.
+    elapsed: func() -> f64;
+}
+
+/// The `ButtonInput<KeyCode>` resource.
+interface keyboard {
+    use types.{key};
+
+    pressed: func(key: key) -> bool;
+    just-pressed: func(key: key) -> bool;
+}
+
+/// Bevy's log.
+interface log {
+    info: func(msg: string);
+    warn: func(msg: string);
+}
+
+/// Each script component's state, which the plugin keeps on its entity (see
+/// `guest.instances` in host.json). Scripts never call these: the module does.
+interface instances {
+    load: func(unit: string, handle: u64) -> option<list<u8>>;
+    save: func(unit: string, handle: u64, state: list<u8>);
+}
+
+/// A mod's component, as the plugin runs it: `run` runs a handler by its
+/// qualified name (`Spinner.update`) for an entity.
+world script {
+    import transform;
+    import entities;
+    import time;
+    import keyboard;
+    import log;
+    import instances;
+    export run: func(entry: string, handle: u64) -> s64;
+}

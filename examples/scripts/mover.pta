@@ -1,0 +1,19 @@
+// Slides its entity along +X until it is past `limit`, then removes it.
+script Mover {
+    let speed = 2m/s
+    let limit = 5m
+    var frames = 0
+
+    on spawn {
+        print("a mover starts at x = {round(entity.translation.x / 1m)}")
+    }
+
+    on update {
+        entity.translate(by: .east * (speed * time.delta))
+        frames += 1
+        if entity.translation.x > limit {
+            print("a mover leaves after {frames} frames")
+            entity.despawn()
+        }
+    }
+}

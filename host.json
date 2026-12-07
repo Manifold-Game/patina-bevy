@@ -1,0 +1,291 @@
+{
+  "contract_version": "0.1.0",
+  "types": {
+    "Transform": {
+      "members": {
+        "translation": {
+          "function": "patina:bevy/transform#translation",
+          "sides": "app",
+          "call_modes": [
+            "read",
+            "write"
+          ]
+        },
+        "set_translation": {
+          "function": "patina:bevy/transform#set-translation",
+          "sides": "app",
+          "call_modes": [
+            "write"
+          ]
+        },
+        "translate": {
+          "function": "patina:bevy/transform#translate",
+          "sides": "app",
+          "call_modes": [
+            "write"
+          ]
+        },
+        "rotation": {
+          "function": "patina:bevy/transform#rotation",
+          "sides": "app",
+          "call_modes": [
+            "read",
+            "write"
+          ]
+        },
+        "set_rotation": {
+          "function": "patina:bevy/transform#set-rotation",
+          "sides": "app",
+          "call_modes": [
+            "write"
+          ]
+        },
+        "rotate_x": {
+          "function": "patina:bevy/transform#rotate-x",
+          "sides": "app",
+          "call_modes": [
+            "write"
+          ]
+        },
+        "rotate_y": {
+          "function": "patina:bevy/transform#rotate-y",
+          "sides": "app",
+          "call_modes": [
+            "write"
+          ]
+        },
+        "rotate_z": {
+          "function": "patina:bevy/transform#rotate-z",
+          "sides": "app",
+          "call_modes": [
+            "write"
+          ]
+        },
+        "scale": {
+          "function": "patina:bevy/transform#scale",
+          "sides": "app",
+          "call_modes": [
+            "read",
+            "write"
+          ]
+        },
+        "set_scale": {
+          "function": "patina:bevy/transform#set-scale",
+          "sides": "app",
+          "call_modes": [
+            "write"
+          ]
+        }
+      }
+    },
+    "Entities": {
+      "members": {
+        "spawn": {
+          "function": "patina:bevy/entities#spawn",
+          "sides": "app",
+          "call_modes": [
+            "write"
+          ]
+        },
+        "despawn": {
+          "function": "patina:bevy/entities#despawn",
+          "sides": "app",
+          "call_modes": [
+            "write"
+          ]
+        }
+      }
+    },
+    "Time": {
+      "members": {
+        "delta": {
+          "function": "patina:bevy/time#delta",
+          "sides": "app",
+          "call_modes": [
+            "read",
+            "write"
+          ]
+        },
+        "elapsed": {
+          "function": "patina:bevy/time#elapsed",
+          "sides": "app",
+          "call_modes": [
+            "read",
+            "write"
+          ]
+        }
+      }
+    },
+    "Keyboard": {
+      "members": {
+        "pressed": {
+          "function": "patina:bevy/keyboard#pressed",
+          "sides": "app",
+          "call_modes": [
+            "read",
+            "write"
+          ]
+        },
+        "just_pressed": {
+          "function": "patina:bevy/keyboard#just-pressed",
+          "sides": "app",
+          "call_modes": [
+            "read",
+            "write"
+          ]
+        }
+      }
+    },
+    "Log": {
+      "members": {
+        "info": {
+          "function": "patina:bevy/log#info",
+          "sides": "app",
+          "call_modes": [
+            "write"
+          ]
+        },
+        "warn": {
+          "function": "patina:bevy/log#warn",
+          "sides": "app",
+          "call_modes": [
+            "write"
+          ]
+        }
+      }
+    }
+  },
+  "guest": {
+    "world": "patina:bevy/script",
+    "entry": "run",
+    "print": "Log.info",
+    "instances": {
+      "load": "patina:bevy/instances#load",
+      "save": "patina:bevy/instances#save"
+    }
+  },
+  "surface": {
+    "version": 1,
+    "kinds": {
+      "script": {
+        "class": "attached",
+        "shape": "body",
+        "hears": {
+          "forms": [
+            "update"
+          ]
+        },
+        "receivers": {
+          "entity": "carrier"
+        }
+      }
+    },
+    "sides": {
+      "app": {
+        "role": "authority"
+      }
+    },
+    "handler_forms": {
+      "update": {
+        "class": "every_tick"
+      }
+    },
+    "types": {
+      "reprs": {
+        "vec3": {
+          "name": "Vec3",
+          "flat": [
+            "f64",
+            "f64",
+            "f64"
+          ],
+          "vector": true,
+          "plain": true
+        }
+      },
+      "handles": {
+        "Entity": "carrier"
+      }
+    },
+    "reserved": [
+      "script"
+    ],
+    "words": {
+      "holder": "script",
+      "holders": "scripts",
+      "host": "Bevy",
+      "host's": "Bevy's",
+      "carrier": "entity"
+    },
+    "lowering": {
+      "members": {
+        "bevy:world": {
+          "inline": "nothing"
+        },
+        "bevy:time": {
+          "inline": "nothing"
+        },
+        "bevy:keys": {
+          "inline": "nothing"
+        },
+        "bevy:log": {
+          "inline": "nothing"
+        },
+        "bevy:vec.up": {
+          "inline": {
+            "direction": [
+              0,
+              1,
+              0
+            ]
+          }
+        },
+        "bevy:vec.down": {
+          "inline": {
+            "direction": [
+              0,
+              -1,
+              0
+            ]
+          }
+        },
+        "bevy:vec.east": {
+          "inline": {
+            "direction": [
+              1,
+              0,
+              0
+            ]
+          }
+        },
+        "bevy:vec.west": {
+          "inline": {
+            "direction": [
+              -1,
+              0,
+              0
+            ]
+          }
+        },
+        "bevy:vec.south": {
+          "inline": {
+            "direction": [
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "bevy:vec.north": {
+          "inline": {
+            "direction": [
+              0,
+              0,
+              -1
+            ]
+          }
+        }
+      }
+    }
+  }
+}

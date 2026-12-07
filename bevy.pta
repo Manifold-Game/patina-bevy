@@ -1,0 +1,84 @@
+// The Bevy host's prelude: what a script calls. Each `host fn` and `host let` is a
+// function of `wit/bevy.wit`, named by `host.json`; the generic backend calls it
+// the canonical ABI's way, and the plugin answers it from the ECS.
+
+// ---- Vectors and rotations ---------------------------------------------------
+
+// Bevy's `Vec3`, its axes as distances (one unit is one metre): `v.x`, `v.length`,
+// `v.normal`; added, subtracted and scaled. `.east` is +X, `.up` +Y and `.south`
+// +Z, one metre long: `.up * 2m`.
+host type Vec3: vec3
+host let Vec3.up: Vec3 = "bevy:vec.up"
+host let Vec3.down: Vec3 = "bevy:vec.down"
+host let Vec3.east: Vec3 = "bevy:vec.east"
+host let Vec3.west: Vec3 = "bevy:vec.west"
+host let Vec3.south: Vec3 = "bevy:vec.south"
+host let Vec3.north: Vec3 = "bevy:vec.north"
+
+// Bevy's `Quat`: a rotation, as its four numbers.
+struct Quat {
+    x: float
+    y: float
+    z: float
+    w: float
+}
+
+// ---- The entity a script is on -----------------------------------------------
+
+// Its `Transform`.
+host let Entity.translation: Vec3 = "Transform.translation"
+host fn Entity.set_translation(to: Vec3) = "Transform.set_translation"
+// Move it by `by`.
+host fn Entity.translate(by: Vec3) = "Transform.translate"
+host let Entity.rotation: Quat = "Transform.rotation"
+host fn Entity.set_rotation(to: Quat) = "Transform.set_rotation"
+// Turn it about its own axis.
+host fn Entity.rotate_x(by: angle) = "Transform.rotate_x"
+host fn Entity.rotate_y(by: angle) = "Transform.rotate_y"
+host fn Entity.rotate_z(by: angle) = "Transform.rotate_z"
+host let Entity.scale: Vec3 = "Transform.scale"
+host fn Entity.set_scale(to: Vec3) = "Transform.set_scale"
+// Remove it, and its children.
+host fn Entity.despawn() = "Entities.despawn"
+
+// ---- The world ---------------------------------------------------------------
+
+host type World: unit
+host let world: World = "bevy:world"
+// A new entity at `at` running the script component `script` (none for `""`).
+host fn World.spawn(script: string, at: Vec3) -> Entity = "Entities.spawn"
+
+// ---- Time --------------------------------------------------------------------
+
+host type Clock: unit
+host let time: Clock = "bevy:time"
+// Since the last frame.
+host let Clock.delta: time = "Time.delta"
+// Since the app started.
+host let Clock.elapsed: time = "Time.elapsed"
+
+// ---- Input -------------------------------------------------------------------
+
+// A key, by its Bevy `KeyCode`'s name.
+enum Key { arrow_left, arrow_right, arrow_up, arrow_down, space, enter, escape, key_a, key_d, key_s, key_w }
+
+host type Keyboard: unit
+host let keys: Keyboard = "bevy:keys"
+// Held down now.
+host fn Keyboard.pressed(key: Key) -> bool = "Keyboard.pressed"
+// Pressed since the last frame.
+host fn Keyboard.just_pressed(key: Key) -> bool = "Keyboard.just_pressed"
+
+// ---- The log -----------------------------------------------------------------
+
+// `print(…)` logs at info; these log at their own level.
+host type Log: unit
+host let log: Log = "bevy:log"
+host fn Log.info(msg: string) = "Log.info"
+host fn Log.warn(msg: string) = "Log.warn"
+
+// ---- Events ------------------------------------------------------------------
+
+// The script component was added to its entity: heard once, before its first
+// `on update`.
+host event spawn() = "Script.spawn"

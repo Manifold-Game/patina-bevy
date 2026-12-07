@@ -1,0 +1,8 @@
+// Turns its entity about the vertical axis, a quarter turn a second.
+script Spinner {
+    let speed = 90deg/s
+
+    on update {
+        entity.rotate_y(by: speed * time.delta)
+    }
+}
