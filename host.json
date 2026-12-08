@@ -227,7 +227,13 @@
       },
       "handles": {
         "Entity": "carrier"
+      },
+      "roles": {
+        "place": "Vec3"
       }
+    },
+    "globals": {
+      "world": "world"
     },
     "reserved": [
       "script"
