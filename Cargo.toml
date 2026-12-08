@@ -12,12 +12,12 @@ edition = "2024"
 publish = false
 
 [dependencies]
-patina-backend = { git = "https://github.com/Manifold-Game/patina-lang", rev = "cd79486369c8904a422e20c10ee6b480b382b40c" }
-patina-db = { git = "https://github.com/Manifold-Game/patina-lang", rev = "cd79486369c8904a422e20c10ee6b480b382b40c" }
-patina-host = { git = "https://github.com/Manifold-Game/patina-lang", rev = "cd79486369c8904a422e20c10ee6b480b382b40c" }
-patina-link = { git = "https://github.com/Manifold-Game/patina-lang", rev = "cd79486369c8904a422e20c10ee6b480b382b40c" }
-patina-sema = { git = "https://github.com/Manifold-Game/patina-lang", rev = "cd79486369c8904a422e20c10ee6b480b382b40c" }
-patina-syntax = { git = "https://github.com/Manifold-Game/patina-lang", rev = "cd79486369c8904a422e20c10ee6b480b382b40c" }
+patina-backend = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ca72801ca0bf2e18ea8ead4a969ea728ab1b5b7b" }
+patina-db = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ca72801ca0bf2e18ea8ead4a969ea728ab1b5b7b" }
+patina-host = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ca72801ca0bf2e18ea8ead4a969ea728ab1b5b7b" }
+patina-link = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ca72801ca0bf2e18ea8ead4a969ea728ab1b5b7b" }
+patina-sema = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ca72801ca0bf2e18ea8ead4a969ea728ab1b5b7b" }
+patina-syntax = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ca72801ca0bf2e18ea8ead4a969ea728ab1b5b7b" }
 # Bevy, pinned. 0.20 needs Rust 1.97, which `rust-toolchain.toml` pins; the core's
 # crates build here with it. No default features: the plugin needs the ECS, transforms, time, input and
 # logging, never a renderer or a window. The windowed example turns those on for
