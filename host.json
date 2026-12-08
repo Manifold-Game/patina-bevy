@@ -162,7 +162,9 @@
     "fire": "fire",
     "instances": {
       "load": "patina:bevy/instances#load",
-      "save": "patina:bevy/instances#save",
+      "save": "patina:bevy/instances#save"
+    },
+    "find": {
       "all": "patina:bevy/instances#all"
     },
     "tasks": {
