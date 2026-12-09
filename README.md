@@ -14,7 +14,7 @@ spawning, waits, signals from the game, several mods loaded as assets, and swapp
 running mod's code when its files are saved. Full Bevy support (more components and
 resources, physics hits) is for the community to grow from here. Each new member is four small edits
 ([below](#giving-scripts-a-new-host-member)), and
-[writing a host](https://github.com/Manifold-Game/patina-lang/blob/a366c3a25388d2d0a0333c00fcbd7e6cfc11ce68/docs/hosts.md) explains the model underneath.
+[writing a host](https://github.com/Manifold-Game/patina-lang/blob/2e2848c6250ee9704ad65876e63ca63c581d73cb/docs/hosts.md) explains the model underneath.
 
 ```
 script Spinner {
@@ -28,7 +28,7 @@ script Spinner {
 
 Bevy 0.20.1, on Rust 1.97 (`rust-toolchain.toml`). The crate depends on Patina's
 compiler crates by git, pinned to one commit of
-[patina-lang](https://github.com/Manifold-Game/patina-lang/tree/a366c3a25388d2d0a0333c00fcbd7e6cfc11ce68).
+[patina-lang](https://github.com/Manifold-Game/patina-lang/tree/2e2848c6250ee9704ad65876e63ca63c581d73cb).
 
 ## Adding it to a Bevy game
 
@@ -133,9 +133,9 @@ Text can't show a distance directly. Show it as a number of metres instead:
 
 The rest of the language works too: structs, enums, lists, maps, optionals,
 functions, `fails`, events, `for` and `while`. The
-[language reference](https://github.com/Manifold-Game/patina-lang/blob/a366c3a25388d2d0a0333c00fcbd7e6cfc11ce68/docs/reference/README.md) covers every construct, the
-[grammar](https://github.com/Manifold-Game/patina-lang/blob/a366c3a25388d2d0a0333c00fcbd7e6cfc11ce68/docs/grammar.md) is its formal form, and
-[`conformance/core/`](https://github.com/Manifold-Game/patina-lang/tree/a366c3a25388d2d0a0333c00fcbd7e6cfc11ce68/conformance/core) has a short example of each rule.
+[language reference](https://github.com/Manifold-Game/patina-lang/blob/2e2848c6250ee9704ad65876e63ca63c581d73cb/docs/reference/README.md) covers every construct, the
+[grammar](https://github.com/Manifold-Game/patina-lang/blob/2e2848c6250ee9704ad65876e63ca63c581d73cb/docs/grammar.md) is its formal form, and
+[`conformance/core/`](https://github.com/Manifold-Game/patina-lang/tree/2e2848c6250ee9704ad65876e63ca63c581d73cb/conformance/core) has a short example of each rule.
 
 `+=`, `-=`, `*=` and `/=` on a `Transform` field read it, apply the operator and
 set it. The entity they change is worked out once, so write `entity.translation +=

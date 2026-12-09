@@ -1,7 +1,8 @@
 //! One mod's code swapped while the others keep running: its scripts' vars and
-//! paused calls carried into the new code on every entity, the other mods' state
-//! untouched, the mods that depend on it built again when its interface changed,
-//! and a swap that would break a dependent refused whole.
+//! paused calls carried into the new code on every entity (structs and enums by
+//! their parts' names, in lists and maps too), the other mods' state untouched, the
+//! mods that depend on it built again when its interface changed, and a swap that
+//! would break a dependent refused whole.
 
 mod support;
 
@@ -186,4 +187,107 @@ fn a_mod_swapped_in_that_was_not_running_is_added_and_if_mod_sees_it() {
     spawn(&mut app, &["Lamp"]);
     assert_eq!(frames(&mut app, 1), ["1: lamps are here", "1: a lamp"]);
     assert!(lines(&mut app).is_empty());
+}
+
+/// A script whose vars hold structs and enums, alone and in lists and maps.
+const DEN: &str = r#"
+enum Mood { calm, busy, tired, sulky }
+
+struct Post {
+    x: int
+    mood: Mood
+}
+
+script Den {
+    var best: Post? = none
+    var mood: Mood = .calm
+    var posts: [Post] = []
+    var counts: [Mood: int] = [:]
+
+    on update {
+        best = Post(x: 7, mood: .busy)
+        mood = .tired
+        posts = [Post(x: 1, mood: .calm), Post(x: 2, mood: .busy), Post(x: 3, mood: .sulky)]
+        counts = [.calm: 1, .busy: 2, .sulky: 4]
+    }
+}
+"#;
+
+/// `Den` with `Post` given a field with a default and its `x` widened, and `Mood`
+/// given a case, its `busy` renamed and its `sulky` gone.
+const DEN_EDITED: &str = r#"
+enum Mood { calm, keen, rested was busy, tired }
+
+struct Post {
+    x: float
+    mood: Mood
+    seen: int = 9
+}
+
+script Den {
+    var best: Post? = none
+    var mood: Mood = .calm
+    var posts: [Post] = []
+    var counts: [Mood: int] = [:]
+
+    fn report() -> int {
+        if let b = best {
+            print("best {b.x} {b.mood} {b.seen}")
+        }
+        print("mood {mood}")
+        for p in posts {
+            print("post {p.x} {p.mood} {p.seen}")
+        }
+        for m, n in counts {
+            print("count {m} {n}")
+        }
+        return posts.count * 10 + counts.count
+    }
+}
+"#;
+
+#[test]
+fn a_swap_carries_structs_and_enums_by_their_parts_names_alone_and_in_lists_and_maps() {
+    let mut app = app_of(
+        &[one_mod("game", &[("den.pta", DEN)])],
+        PatinaPlugin::DEFAULT_FUEL,
+    );
+    let e = spawn(&mut app, &["Den"]);
+    frames(&mut app, 1);
+    swap(&mut app, one_mod("game", &[("den.pta", DEN_EDITED)]));
+    frames(&mut app, 1);
+    assert!(refusals(&mut app).is_empty());
+    let notes: Vec<String> = (app.world_mut().resource_mut::<PatinaControl>().take_notes())
+        .iter()
+        .map(|n| n.message())
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            "game: `Den.best.x` was `int` and is `float`: its value is kept",
+            "game: `Den.best.mood` saved as `busy` is `rested` now",
+            "game: `Den.best.mood` can't be `sulky` now: a saved `sulky` starts again",
+            "game: `Den.best.seen` is new: it starts at its starting value",
+            "game: `Den.mood` saved as `busy` is `rested` now",
+            "game: `Den.mood` can't be `sulky` now: a saved `sulky` starts again",
+            "game: `Den.posts[].x` was `int` and is `float`: its value is kept",
+            "game: `Den.posts[].mood` saved as `busy` is `rested` now",
+            "game: `Den.posts[].mood` can't be `sulky` now: an item saved as `sulky` drops out",
+            "game: `Den.posts[].seen` is new: it starts at its starting value",
+            "game: `Den.counts[key]` saved as `busy` is `rested` now",
+            "game: `Den.counts[key]` can't be `sulky` now: an entry saved as `sulky` drops out",
+        ]
+    );
+    assert_eq!(app.world_mut().run_script(e, "Den.report"), Ok(22));
+    assert_eq!(
+        lines(&mut app),
+        [
+            "best 7.0 Rested 9",
+            "mood Tired",
+            "post 1.0 Calm 9",
+            "post 2.0 Rested 9",
+            "count Calm 1",
+            "count Rested 2",
+        ]
+    );
 }
