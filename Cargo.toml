@@ -12,14 +12,14 @@ edition = "2024"
 publish = false
 
 [dependencies]
-patina-backend = { git = "https://github.com/Manifold-Game/patina-lang", rev = "80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef" }
-patina-db = { git = "https://github.com/Manifold-Game/patina-lang", rev = "80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef" }
-patina-host = { git = "https://github.com/Manifold-Game/patina-lang", rev = "80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef" }
-patina-ir = { git = "https://github.com/Manifold-Game/patina-lang", rev = "80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef" }
-patina-link = { git = "https://github.com/Manifold-Game/patina-lang", rev = "80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef" }
-patina-sema = { git = "https://github.com/Manifold-Game/patina-lang", rev = "80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef" }
-patina-syntax = { git = "https://github.com/Manifold-Game/patina-lang", rev = "80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef" }
-patina-wasm = { git = "https://github.com/Manifold-Game/patina-lang", rev = "80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef" }
+patina-backend = { git = "https://github.com/Manifold-Game/patina-lang", rev = "137b6f8bb894db295a87e677511a94951bfb8fd1" }
+patina-db = { git = "https://github.com/Manifold-Game/patina-lang", rev = "137b6f8bb894db295a87e677511a94951bfb8fd1" }
+patina-host = { git = "https://github.com/Manifold-Game/patina-lang", rev = "137b6f8bb894db295a87e677511a94951bfb8fd1" }
+patina-ir = { git = "https://github.com/Manifold-Game/patina-lang", rev = "137b6f8bb894db295a87e677511a94951bfb8fd1" }
+patina-link = { git = "https://github.com/Manifold-Game/patina-lang", rev = "137b6f8bb894db295a87e677511a94951bfb8fd1" }
+patina-sema = { git = "https://github.com/Manifold-Game/patina-lang", rev = "137b6f8bb894db295a87e677511a94951bfb8fd1" }
+patina-syntax = { git = "https://github.com/Manifold-Game/patina-lang", rev = "137b6f8bb894db295a87e677511a94951bfb8fd1" }
+patina-wasm = { git = "https://github.com/Manifold-Game/patina-lang", rev = "137b6f8bb894db295a87e677511a94951bfb8fd1" }
 # Bevy, pinned. 0.20 needs Rust 1.97, which `rust-toolchain.toml` pins; the core's
 # crates build here with it. No default features: the plugin needs the ECS, transforms,
 # time, input, logging and assets (a mod is one), never a renderer or a window. The
@@ -34,7 +34,7 @@ toml = "1"
 [dev-dependencies]
 # The core's generated programs of several mods and the model of what they print,
 # which the tests run on this host and compare (`tests/model.rs`).
-patina-fuzz = { git = "https://github.com/Manifold-Game/patina-lang", rev = "80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef" }
+patina-fuzz = { git = "https://github.com/Manifold-Game/patina-lang", rev = "137b6f8bb894db295a87e677511a94951bfb8fd1" }
 
 [[example]]
 name = "spinning"
