@@ -615,13 +615,14 @@ Design decisions in this host, with their reasons.
   hears, an answer a paused call waits for, and an entity's gone notice each run as a
   run of their own, in the order sent: the toy and net hosts' order, so the core's
   model of several mods holds here (`tests/model.rs` compares them).
-- **A script name is answered as the calling mod's code means it.** The module
-  names a script by its name alone (`Belt`) or by a dependency's name (`belts.Belt`),
-  as the code wrote it. The host answers `all` and `load` with the calling mod's own
-  script of that name, else a `pub script` of a mod it uses: the build already
-  refused a name two of them share, and a script no dependency offers is none. The
-  dependencies alone, not every loaded mod, since only they are what the code was
-  built against: an unrelated mod's `Belt` is never mistaken for the dependency's.
+- **A script is named by its identity.** The module names a script to `all`, `near`,
+  `load` and `save` as `<mod>::<Script>` (`belts::Belt`), however the code wrote it
+  (`Belt`, or `belts.Belt` where another script shares the name). The host answers
+  with the calling mod's own script when the mod is the caller, else the `pub
+  script` of the dependency of that name; a mod the caller doesn't use, or a script
+  it doesn't offer, is none. The dependencies alone, not every loaded mod, since only
+  they are what the code was built against: an unrelated mod's `Belt` is never
+  mistaken for the dependency's. A module saves only its own mod's scripts.
   Another mod's script is told as there or not, never by its state's bytes, which
   only its own mod's module reads (through `mods.call`).
 - **An event is heard on its entity, by mods with a script there.** A `hear` runs a

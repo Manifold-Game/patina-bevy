@@ -330,26 +330,22 @@ impl HostState {
     }
 
     /// The script `unit` names in the code of mod `m`, as its mod's index and its
-    /// name there; none when no mod `m` reaches has it. The module names a script as
-    /// the code does:
-    ///
-    /// - by its name alone (`Belt`): `m`'s own script of that name, else the `pub
-    ///   script` of the mod `m` uses that has one (the checker refuses a name two of
-    ///   them have; the first in load order answers);
-    /// - by a mod `m` uses and its name (`belts.Belt`): that mod's `pub script`.
+    /// name there; none when no mod `m` reaches has it. The module names a script by
+    /// its identity, `<mod>::<Script>` (`belts::Belt`), however the code wrote it:
+    /// `m`'s own script when the mod is `m` and has it, else the `pub script` of the
+    /// mod of that name `m` uses. Nothing is guessed: a mod `m` doesn't use, or a
+    /// name without its mod, names none, so an unrelated mod's `Belt` is never
+    /// taken for the dependency's.
     pub(crate) fn owner_of<'u>(&self, m: usize, unit: &'u str) -> Option<(usize, &'u str)> {
         let own = self.mods.get(m)?;
-        let offered = |d: usize, name: &str| self.mods.get(d).is_some_and(|d| d.offers(name));
-        match unit.split_once('.') {
-            Some((module, name)) if module == own.name => own.has(name).then_some((m, name)),
-            Some((module, name)) => (own.uses.iter().copied())
-                .find(|&d| self.mods[d].name == module && offered(d, name))
-                .map(|d| (d, name)),
-            None if own.has(unit) => Some((m, unit)),
-            None => (own.uses.iter().copied())
-                .find(|&d| offered(d, unit))
-                .map(|d| (d, unit)),
+        let (module, name) = unit.split_once("::")?;
+        if module == own.name {
+            return own.has(name).then_some((m, name));
         }
+        (own.uses.iter().copied())
+            .find(|&d| self.mods[d].name == module)
+            .filter(|&d| self.mods[d].offers(name))
+            .map(|d| (d, name))
     }
 }
 

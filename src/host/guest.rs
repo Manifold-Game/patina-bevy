@@ -71,7 +71,8 @@ fn owner(s: &Cx<'_>, unit: &str) -> Result<Option<(String, String, bool)>> {
 ///
 /// A module names its own mod's scripts and, to find and check them
 /// (`world.all(Door)`, `if let d: Entity with Door = e`), the `pub` scripts of the
-/// mods it uses, as its code names them ([`HostState::owner_of`]). Another mod's script is
+/// mods it uses, each by its identity, `<mod>::<Script>` ([`HostState::owner_of`]).
+/// It saves only its own. Another mod's script is
 /// told only as there or not: its state is its own mod's, which the module reaches
 /// through `mods.call`, never by its bytes.
 fn instance_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
@@ -92,7 +93,9 @@ fn instance_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
     i.func_wrap(
         "save",
         |mut s: Cx<'_>, (unit, e, state): (String, u64, Vec<u8>)| {
-            let module = calling(&s)?;
+            let Some((module, unit, true)) = owner(&s, &unit)? else {
+                return Ok(());
+            };
             let Some(e) = entity(e) else {
                 return Ok(());
             };
