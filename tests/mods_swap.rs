@@ -7,7 +7,7 @@
 mod support;
 
 use bevy::prelude::*;
-use patina_bevy::{PatinaControl, PatinaPlugin, PatinaWorld};
+use patina_bevy::{PatinaControl, PatinaPlugin, PatinaWorld, Scripts};
 use support::{app_of, frames, lines, mods, one_mod, spawn};
 
 const BELT: &str = r#"
@@ -290,4 +290,108 @@ fn a_swap_carries_structs_and_enums_by_their_parts_names_alone_and_in_lists_and_
             "count Rested 2",
         ]
     );
+}
+
+/// A lamp that counts its frames and waits on a paused call.
+const LAMP_WAITS: &str = r#"
+pub script Lamp {
+    var lit = 0
+
+    on spawn {
+        print("a lamp")
+        start flicker()
+    }
+
+    fn flicker() {
+        wait 10s
+        print("flickered")
+    }
+
+    on update {
+        lit += 1
+    }
+}
+"#;
+
+/// Counts its frames, and says when the lamps are loaded.
+const APP_COUNTS: &str = r#"
+script App {
+    var frames = 0
+
+    on update {
+        frames += 1
+        if mod lamps {
+            print("lamps are here")
+        }
+    }
+
+    fn report() -> int => frames
+}
+"#;
+
+fn unload(app: &mut App, name: &str) {
+    app.world_mut().resource_mut::<PatinaControl>().unload(name);
+}
+
+#[test]
+fn an_unloaded_mod_stops_everywhere_and_if_mod_sees_it_gone() {
+    let m = mods(&[("lamps", &[], LAMP_WAITS), ("app", &["lamps?"], APP_COUNTS)]);
+    let mut app = app_of(&m, PatinaPlugin::DEFAULT_FUEL);
+    let e = spawn(&mut app, &["App", "Lamp"]);
+    let lamp = spawn(&mut app, &["Lamp"]);
+    // On each entity, the new scripts' `on spawn` before the `on update`s.
+    assert_eq!(
+        frames(&mut app, 1),
+        ["1: a lamp", "1: lamps are here", "1: a lamp"]
+    );
+
+    unload(&mut app, "lamps");
+    assert!(frames(&mut app, 2).is_empty());
+    assert!(refusals(&mut app).is_empty());
+    let running = app.world().running_mods().expect("running");
+    assert_eq!(
+        (running.mods().iter())
+            .map(|m| m.name())
+            .collect::<Vec<_>>(),
+        ["app"]
+    );
+    // The lamps' scripts left every entity; the app's kept its vars.
+    let names = |app: &App, e: Entity| -> Vec<String> {
+        app.world()
+            .get::<Scripts>(e)
+            .expect("scripts")
+            .names()
+            .collect()
+    };
+    assert_eq!(names(&app, e), ["app::App"]);
+    assert!(names(&app, lamp).is_empty());
+    assert_eq!(app.world_mut().run_script(e, "App.report"), Ok(3));
+
+    // Loaded again, and attached again: it starts afresh.
+    swap(&mut app, one_mod("lamps", &[("main.pta", LAMP_WAITS)]));
+    app.world_mut()
+        .get_mut::<Scripts>(lamp)
+        .expect("scripts")
+        .add("Lamp");
+    assert_eq!(frames(&mut app, 1), ["1: lamps are here", "1: a lamp"]);
+}
+
+#[test]
+fn a_mod_another_needs_or_none_runs_is_not_unloaded() {
+    let m = mods(&[("belts", &[], BELT), ("door", &["belts"], DOOR)]);
+    let mut app = app_of(&m, PatinaPlugin::DEFAULT_FUEL);
+    let e = spawn(&mut app, &["Belt", "Door"]);
+    frames(&mut app, 1);
+    unload(&mut app, "belts");
+    unload(&mut app, "bells");
+    frames(&mut app, 1);
+    let refused = refusals(&mut app);
+    assert_eq!(
+        refused,
+        [
+            "door: it needs `belts`, which isn't loaded",
+            "bells: no mod of that name is loaded",
+        ]
+    );
+    assert_eq!(app.world_mut().run_script(e, "Door.report"), Ok(202));
 }

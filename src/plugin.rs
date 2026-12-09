@@ -153,9 +153,18 @@ impl Plugin for PatinaPlugin {
 #[derive(Resource, Default)]
 pub struct PatinaControl {
     fired: Vec<(Entity, String, Vec<u8>)>,
-    swaps: Vec<PatinaMod>,
+    changes: Vec<Change>,
     notes: Vec<Note>,
     refusals: Vec<BuildError>,
+}
+
+/// A change to the running mods a game asked for, made at the start of the next
+/// `Update`, in the order asked.
+enum Change {
+    /// A mod's new code, or a mod added ([`PatinaControl::swap`]).
+    Swap(PatinaMod),
+    /// A mod taken away, by its name ([`PatinaControl::unload`]).
+    Unload(String),
 }
 
 impl PatinaControl {
@@ -177,18 +186,28 @@ impl PatinaControl {
     /// whose `on spawn` ran doesn't run it again. Code that doesn't build or load
     /// is refused ([`Self::take_refusals`]), and the old code runs on.
     pub fn swap(&mut self, changed: PatinaMod) {
-        self.swaps.push(changed);
+        self.changes.push(Change::Swap(changed));
     }
 
-    /// What the swaps since the last call did, for the game to show
+    /// Take the running mod `name` away at the start of the next `Update`: its
+    /// scripts stop on every entity and leave its `Scripts`, their vars and paused
+    /// calls with them, and each mod that uses it optionally is built again without
+    /// it, so that `if mod` sees it gone. Refused ([`Self::take_refusals`]) when no
+    /// mod of that name runs, or a running mod needs it; then nothing changes.
+    pub fn unload(&mut self, name: impl Into<String>) {
+        self.changes.push(Change::Unload(name.into()));
+    }
+
+    /// What the swaps and unloads since the last call did, for the game to show
     /// ([`Note::message`]): each var widened, renamed, started again, added or
-    /// dropped, and each function whose paused calls were dropped.
+    /// dropped, and each function whose paused calls were dropped, of each mod whose
+    /// code changed.
     pub fn take_notes(&mut self) -> Vec<Note> {
         std::mem::take(&mut self.notes)
     }
 
-    /// The swaps refused since the last call, and sets of mods loaded as assets
-    /// that didn't build together, each with every reason.
+    /// The swaps and unloads refused since the last call, and sets of mods loaded
+    /// as assets that didn't build together, each with every reason.
     pub fn take_refusals(&mut self) -> Vec<BuildError> {
         std::mem::take(&mut self.refusals)
     }
@@ -265,21 +284,30 @@ fn run_scripts(world: &mut World) {
     if !world.contains_resource::<Runtime>() {
         return;
     }
-    let (swaps, fired) = match world.get_resource_mut::<PatinaControl>() {
-        Some(mut c) => (std::mem::take(&mut c.swaps), std::mem::take(&mut c.fired)),
+    let (changes, fired) = match world.get_resource_mut::<PatinaControl>() {
+        Some(mut c) => (std::mem::take(&mut c.changes), std::mem::take(&mut c.fired)),
         None => (Vec::new(), Vec::new()),
     };
     world.resource_scope(|world, mut runtime: Mut<Runtime>| {
-        for changed in swaps {
-            let name = changed.name().to_string();
-            let done = runtime.swap(changed);
+        for change in changes {
+            let (done, refused) = match change {
+                Change::Swap(changed) => {
+                    let name = changed.name().to_string();
+                    let why = format!("the new code of `{name}` is refused, the old runs on");
+                    (runtime.swap(changed), why)
+                }
+                Change::Unload(name) => {
+                    let why = format!("unloading `{name}` is refused, it runs on");
+                    (runtime.unload(world, &name), why)
+                }
+            };
             let Some(mut c) = world.get_resource_mut::<PatinaControl>() else {
                 continue;
             };
             match done {
                 Ok(notes) => c.notes.extend(notes),
                 Err(e) => {
-                    warn!("the new code of `{name}` is refused, the old runs on: {e}");
+                    warn!("{refused}: {e}");
                     c.refusals.push(e);
                 }
             }

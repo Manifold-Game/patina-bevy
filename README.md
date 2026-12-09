@@ -485,6 +485,13 @@ mod's paused calls on an entity are its own, resumed in a run of that mod.
 **Swapping one mod.** See [Swapping a running mod's code](#swapping-a-running-mods-code):
 the other mods keep their code and their state.
 
+**Unloading a mod.** `PatinaControl::unload("lamps")` takes a running mod away at the
+next frame. Its scripts stop on every entity and leave its `Scripts`, with their vars
+and paused calls; each mod that uses it optionally is built again without it, so `if
+mod lamps` is false from then on. It is refused when a running mod needs it, or none
+of its name runs (`take_refusals` says which), and then nothing changes. Swap it in
+again to load it back: its scripts start afresh where the game attaches them.
+
 **Watching files.** With the crate's `watch` feature (Bevy's `file_watcher`), a mod
 loaded as an asset is swapped in when its `mod.toml`, a script it has, or an interface
 it carries is saved. A script file added to `scripts/` joins at the mod's next change.
@@ -551,7 +558,6 @@ The core carries these WIT types:
   that entity goes), and an event of another mod's script it needs (`wait
   belt.carried`), but not for a var's change.
 - **Conserved amounts.** The host keeps no ledger, so a `stock` is refused.
-- **Unloading a mod.** A running mod can be swapped or added, not taken away.
 - **Hits.** There is no physics in the plugin, so no handle comes from a hit or a
   ray: add one as a host member returning an `Entity`, and the rest works.
 - **Components and resources beyond those above.** Each one is a host member to
@@ -620,6 +626,12 @@ Design decisions in this host, with their reasons.
   any of them fails is refused whole, so the running set is always one that builds. A
   swap of a mod not running adds it, and its optional dependents are built again so
   that `if mod` sees it.
+- **An unloaded mod's scripts leave the entities.** Its scripts' state is its own
+  code's to read, so with the code gone they would be bytes nothing runs; dropping
+  them keeps `Scripts` saying what runs. A game that loads the mod back attaches
+  them again, as it did the first time. A paused call of another mod waiting on one
+  of its answers (through an optional dependency) waits on; give it a `wait first`
+  with a time.
 - **File watching is Bevy's.** A mod's loader reads every file through Bevy's asset
   reader, so each is a dependency of the mod's asset; with `file_watcher` on, Bevy
   reloads the asset when one changes and the plugin swaps it in. It is a feature

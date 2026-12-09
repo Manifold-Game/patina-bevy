@@ -178,6 +178,17 @@ impl Scripts {
         (self.attached.iter()).any(|a| a.module.as_deref() == Some(module))
     }
 
+    /// Whether mod `module` keeps anything here: a script, or its paused calls.
+    pub(crate) fn has_mod(&self, module: &str) -> bool {
+        self.runs_mod(module) || self.tasks(module).is_some()
+    }
+
+    /// Mod `module`'s scripts and paused calls taken away: the mod was unloaded.
+    pub(crate) fn drop_mod(&mut self, module: &str) {
+        (self.attached).retain(|a| a.module.as_deref() != Some(module));
+        self.tasks.retain(|t| t.module != module);
+    }
+
     fn tasks(&self, module: &str) -> Option<&ModTasks> {
         self.tasks.iter().find(|t| t.module == module)
     }

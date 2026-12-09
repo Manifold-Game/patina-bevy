@@ -88,6 +88,34 @@ impl Runtime {
     /// makes of them; or why the swap is refused, and the old code runs on.
     pub(crate) fn swap(&mut self, changed: PatinaMod) -> Result<Vec<Note>, BuildError> {
         let (set, notes) = self.set.with(changed)?;
+        self.adopt(set)?;
+        Ok(notes)
+    }
+
+    /// Mod `name` taken out of the running set ([`ModSet::without`]): its scripts
+    /// gone from every entity, with their vars and paused calls, and each mod that
+    /// uses it optionally built again without it. What each rebuilt mod's code makes
+    /// of its running state; or why it can't go, and nothing changes.
+    pub(crate) fn unload(
+        &mut self,
+        world: &mut World,
+        name: &str,
+    ) -> Result<Vec<Note>, BuildError> {
+        let (set, notes) = self.set.without(name)?;
+        self.adopt(set)?;
+        let mut query = world.query::<&mut Scripts>();
+        for mut scripts in query.iter_mut(world) {
+            if scripts.has_mod(name) {
+                scripts.drop_mod(name);
+            }
+        }
+        Ok(notes)
+    }
+
+    /// Run `set` from now on: a fresh store over its components (each one the
+    /// running set has already, reused), which reads every entity's script states
+    /// as they are kept. The draws go on from where they were.
+    fn adopt(&mut self, set: ModSet) -> Result<(), BuildError> {
         let mut pres = Vec::new();
         for m in set.mods() {
             let old = (self.set.mods().iter().zip(self.store.data().pres()))
@@ -100,11 +128,10 @@ impl Runtime {
             });
         }
         let mut state = HostState::new(infos(&set), set.router().clone(), pres);
-        // The draws go on from where they were.
         state.dice = self.store.data().dice.clone();
         self.store = Store::new(self.store.engine(), state);
         self.set = set;
-        Ok(notes)
+        Ok(())
     }
 
     /// One frame: each script's handlers, then the events `fired`, then the paused

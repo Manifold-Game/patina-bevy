@@ -293,6 +293,23 @@ impl ModSet {
         ModSet::build(sources, Some(self), Some(&name))
     }
 
+    /// The set without the mod `name`: each mod that uses it optionally built again
+    /// without it, so that `if mod` sees it gone. The new set, and what each rebuilt
+    /// mod's code makes of its running state; or why it can't go: no mod of that
+    /// name is loaded, or a loaded mod needs it.
+    pub fn without(&self, name: &str) -> Result<(ModSet, Vec<Note>), BuildError> {
+        if self.get(name).is_none() {
+            return Err(BuildError::one(format!(
+                "{name}: no mod of that name is loaded"
+            )));
+        }
+        let sources = (self.mods.iter())
+            .filter(|m| m.name() != name)
+            .map(|m| m.source.clone())
+            .collect();
+        ModSet::build(sources, Some(self), None)
+    }
+
     /// The router the plugin routes calls between the set's mods with.
     pub(crate) fn router(&self) -> &Router {
         &self.router
@@ -300,7 +317,8 @@ impl ModSet {
 
     /// `sources` built in the order their dependencies give. With `old` and
     /// `changed`, a mod is built again only when it is `changed` or depends on a mod
-    /// whose interface changed; the others keep `old`'s builds.
+    /// whose interface changed (one of `old`'s that `sources` leaves out among
+    /// them); the others keep `old`'s builds.
     fn build(
         sources: Vec<PatinaMod>,
         old: Option<&ModSet>,
@@ -309,7 +327,12 @@ impl ModSet {
         let order = load_order(&sources)?;
         let backend = Arc::new(backend()) as Arc<dyn HostBackend>;
         let mut built: Vec<BuiltMod> = Vec::new();
-        let mut moved: BTreeSet<String> = BTreeSet::new();
+        // A mod that left the set: its optional dependents were built with it.
+        let mut moved: BTreeSet<String> = (old.iter().flat_map(|o| o.mods.iter()))
+            .map(BuiltMod::name)
+            .filter(|n| !sources.iter().any(|s| s.name() == *n))
+            .map(str::to_string)
+            .collect();
         let mut notes = Vec::new();
         let mut errors = Vec::new();
         for i in order {
