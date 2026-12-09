@@ -1,0 +1,7 @@
+[package]
+name = "door"
+version = "1.0.0"
+
+[deps]
+belts = "0.2"
+lamps = { version = "1", optional = true }

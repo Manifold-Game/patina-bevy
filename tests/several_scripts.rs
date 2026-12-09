@@ -3,11 +3,14 @@
 //! were attached (every new script's `on spawn`, then every `on update`), and a
 //! handler that fails puts back every script state it saved.
 
+mod support;
+
 use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use patina_bevy::{PatinaPlugin, Scripts, compile};
+use patina_bevy::{PatinaPlugin, Scripts};
+use support::compile;
 
 /// Doubles its entity's translation each frame.
 const DOUBLER: &str = r#"
@@ -171,7 +174,9 @@ fn a_script_added_later_starts_afresh_and_a_removed_one_stops() {
     assert_eq!(transform(&app, e).scale.y, 4.0, "two frames of Climber");
     let mut scripts = app.world_mut().get_mut::<Scripts>(e).expect("there");
     assert!(scripts.remove("Climber"));
-    assert_eq!(scripts.names().collect::<Vec<_>>(), ["Ticker"]);
+    // Named by its mod once the plugin has found it.
+    assert_eq!(scripts.names().collect::<Vec<_>>(), ["game::Ticker"]);
+    assert!(scripts.contains("Ticker") && scripts.contains("game::Ticker"));
     app.update();
     assert_eq!(transform(&app, e).scale.y, 4.0, "stopped");
     assert_eq!(transform(&app, e).translation.x, 4.0, "Ticker went on");

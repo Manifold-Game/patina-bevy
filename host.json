@@ -162,7 +162,8 @@
     "fire": "fire",
     "instances": {
       "load": "patina:bevy/instances#load",
-      "save": "patina:bevy/instances#save"
+      "save": "patina:bevy/instances#save",
+      "gone": true
     },
     "find": {
       "all": "patina:bevy/instances#all"
@@ -171,8 +172,22 @@
       "resume": "resume",
       "wake": "patina:bevy/tasks#wake",
       "rate": 1000,
-      "cancel": "Task.cancel"
-    }
+      "cancel": "Task.cancel",
+      "signals": {
+        "send": "patina:bevy/tasks#send",
+        "listen": "patina:bevy/tasks#listen",
+        "deliver": "deliver"
+      }
+    },
+    "mods": {
+      "call": "patina:bevy/mods#call",
+      "serve": "serve",
+      "loaded": "patina:bevy/mods#loaded",
+      "things": "patina:bevy/mods#things",
+      "raise": "patina:bevy/mods#raise",
+      "hear": "hear"
+    },
+    "transactions": "patina:bevy/transactions"
   },
   "surface": {
     "version": 1,

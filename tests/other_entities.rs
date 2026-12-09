@@ -2,11 +2,14 @@
 //! handle a query, a spawn or a var gives it; what it calls runs on that entity;
 //! and an entity that has gone, or doesn't run the script, is `none`, never a trap.
 
+mod support;
+
 use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use patina_bevy::{PatinaPlugin, Scripts, compile};
+use patina_bevy::{PatinaPlugin, Scripts};
+use support::compile;
 
 /// A target: `hit` lowers its `hp` and lifts its entity a metre; at no `hp` left it
 /// despawns its entity. `height` is a `pub var` others set, which it stands at.
@@ -202,5 +205,74 @@ fn a_call_on_a_target_gone_since_it_was_checked_runs_and_keeps_nothing() {
         at(&app, finisher).map(|v| v.y),
         Some(2.0),
         "the second hit didn't stop the run, and the finisher kept its vars"
+    );
+}
+
+/// A bell that tolls when called from another entity: it raises an event its own
+/// handler hears, starts a task of its own, and answers a call that waits.
+const BELL: &str = r#"
+script Bell {
+    var tolled = 0
+    pub event rang(n: int)
+
+    pub fn ring(n: int) {
+        emit rang(n: n)
+        start echo(n)
+    }
+
+    fn echo(n: int) {
+        wait 0.1s
+        print("echo {n}")
+    }
+
+    on rang(n: int) {
+        print("the bell rings {n}")
+    }
+
+    pub fn toll(n: int) -> int {
+        print("the bell tolls {n}")
+        wait 0.3s
+        tolled += n
+        return tolled
+    }
+}
+
+script Ringer {
+    fn ask(n: int) {
+        let bells = world.all(Bell)
+        if let bell: Entity with Bell = bells[0] {
+            let total = bell.Bell.toll(n)
+            print("the ringer hears {total}")
+        }
+    }
+
+    on spawn {
+        for e in world.all(Bell) {
+            if let b = e.Bell? {
+                b.ring(1)
+            }
+        }
+        start ask(3)
+        start ask(4)
+    }
+}
+"#;
+
+#[test]
+fn a_call_on_another_entity_may_emit_start_and_wait_there() {
+    let mut app = app(&[("bell.pta", BELL)]);
+    spawn(&mut app, &["Bell"]);
+    spawn(&mut app, &["Ringer"]);
+    assert_eq!(
+        support::frames(&mut app, 6),
+        [
+            "1: the bell rings 1",
+            "2: echo 1",
+            // Each call that waits starts the bell's task in a run of the bell's.
+            "2: the bell tolls 3",
+            "2: the bell tolls 4",
+            "5: the ringer hears 3",
+            "5: the ringer hears 7",
+        ]
     );
 }

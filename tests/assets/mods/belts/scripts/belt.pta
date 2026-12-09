@@ -1,0 +1,10 @@
+pub script Belt {
+    pub var moved = 0
+
+    pub fn carry(load: int) -> int {
+        moved += load
+        return moved
+    }
+
+    fn total() -> int => moved
+}

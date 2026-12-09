@@ -1,0 +1,226 @@
+//! The host's side of the module's own imports (`guest` in host.json): each mod's
+//! script states on the entities' [`Scripts`], when its paused calls are due and
+//! what they listen for, calls and events between mods, and transactions. Scripts
+//! never call these; the modules do.
+
+use bevy::prelude::{Entity, World};
+use wasmtime::component::{Linker, LinkerInstance};
+use wasmtime::{Error, Result, StoreContextMut};
+
+use crate::Scripts;
+use crate::runtime::state::{Answer, HostState, Sent, instance};
+
+type Cx<'a> = StoreContextMut<'a, HostState>;
+
+/// The entity a module names by its bits, when it is one.
+pub(crate) fn entity(bits: u64) -> Option<Entity> {
+    Entity::try_from_bits(bits)
+}
+
+/// The mod whose run is innermost, by name: a host call outside a run is a bug.
+fn calling(s: &Cx<'_>) -> Result<String> {
+    (s.data().calling_mod())
+        .map(|m| m.name.clone())
+        .ok_or_else(|| Error::msg("a host call outside a run"))
+}
+
+/// Answer the module's own imports in `linker`.
+pub(crate) fn add_to_linker(linker: &mut Linker<HostState>) -> Result<()> {
+    instance_fns(&mut linker.instance("patina:bevy/instances@0.1.0")?)?;
+    task_fns(&mut linker.instance("patina:bevy/tasks@0.1.0")?)?;
+    mod_fns(&mut linker.instance("patina:bevy/mods@0.1.0")?)?;
+    transaction_fns(&mut linker.instance("patina:bevy/transactions@0.1.0")?)?;
+    Ok(())
+}
+
+/// Each script's state, kept on its entity's [`Scripts`] under its mod and name:
+/// the module asks for it when a run reaches the entity and hands it back when the
+/// run changed it; `all` lists the entities that run a script of the mod's, for
+/// `world.all(Health)`.
+fn instance_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
+    i.func_wrap("load", |mut s: Cx<'_>, (unit, e): (String, u64)| {
+        let module = calling(&s)?;
+        let world = s.data_mut().world();
+        let state = entity(e)
+            .and_then(|e| world.get::<Scripts>(e))
+            .and_then(|scripts| scripts.get(&module, &unit))
+            .map(|script| script.state.clone());
+        Ok((state,))
+    })?;
+    i.func_wrap(
+        "save",
+        |mut s: Cx<'_>, (unit, e, state): (String, u64, Vec<u8>)| {
+            let module = calling(&s)?;
+            let Some(e) = entity(e) else {
+                return Ok(());
+            };
+            // A script removed, or its entity despawned, keeps nothing.
+            let world = s.data_mut().world();
+            let Some(was) = world.get_mut::<Scripts>(e).and_then(|mut scripts| {
+                Some(std::mem::replace(
+                    &mut scripts.get_mut(&module, &unit)?.state,
+                    state,
+                ))
+            }) else {
+                return Ok(());
+            };
+            s.data_mut().journal.saved(e, &module, &unit, was);
+            Ok(())
+        },
+    )?;
+    i.func_wrap("all", |mut s: Cx<'_>, (unit,): (String,)| {
+        let module = calling(&s)?;
+        let world = s.data_mut().world();
+        let handles = carriers(world, |scripts| scripts.get(&module, &unit).is_some());
+        Ok((handles
+            .into_iter()
+            .map(Entity::to_bits)
+            .collect::<Vec<u64>>(),))
+    })?;
+    Ok(())
+}
+
+/// The entities that carry [`Scripts`] for which `keep` holds, in the order the
+/// scripts run in: the order they were first seen carrying them, then their
+/// indices'.
+pub(crate) fn carriers(world: &mut World, keep: impl Fn(&Scripts) -> bool) -> Vec<Entity> {
+    let mut query = world.query::<(Entity, &Scripts)>();
+    let mut found: Vec<(u64, u32, Entity)> = query
+        .iter(world)
+        .filter(|(_, s)| keep(s))
+        .map(|(e, s)| (s.seen, e.index_u32(), e))
+        .collect();
+    found.sort_by_key(|(seen, index, _)| (*seen, *index));
+    found.into_iter().map(|(_, _, e)| e).collect()
+}
+
+/// When each mod's paused calls on an entity are next due, and the answers between
+/// runs: kept on the entity's [`Scripts`], changed as part of the run's
+/// transaction.
+fn task_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
+    i.func_wrap("wake", |mut s: Cx<'_>, (e, at): (u64, i64)| {
+        let module = calling(&s)?;
+        let Some(e) = entity(e) else {
+            return Ok(());
+        };
+        let world = s.data_mut().world();
+        if let Some(mut scripts) = world.get_mut::<Scripts>(e) {
+            let was = scripts.set_wake(&module, at);
+            s.data_mut().journal.woke(e, &module, was);
+        }
+        Ok(())
+    })?;
+    i.func_wrap("send", |mut s: Cx<'_>, (key, payload): (u64, Vec<u8>)| {
+        s.data_mut().outbox.push_back(Sent::Answer { key, payload });
+        Ok(())
+    })?;
+    i.func_wrap("listen", |mut s: Cx<'_>, (e, keys): (u64, Vec<u64>)| {
+        let module = calling(&s)?;
+        let Some(e) = entity(e) else {
+            return Ok(());
+        };
+        let world = s.data_mut().world();
+        if let Some(mut scripts) = world.get_mut::<Scripts>(e) {
+            let was = scripts.set_listening(&module, keys);
+            s.data_mut().journal.listened(e, &module, was);
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// Calls between mods, routed by the router, what offers a trait, which mods are
+/// loaded, and the events other mods hear.
+fn mod_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
+    i.func_wrap("call", call)?;
+    i.func_wrap("loaded", |s: Cx<'_>, (name,): (String,)| {
+        Ok((s.data().router.loaded(&name),))
+    })?;
+    i.func_wrap("things", things)?;
+    i.func_wrap(
+        "raise",
+        |mut s: Cx<'_>, (event, handle, payload): (u64, u64, Vec<u8>)| {
+            let h = s.data_mut();
+            let from = h.calling().map_or(0, |(m, _)| m);
+            h.outbox.push_back(Sent::Raised {
+                from,
+                event,
+                handle,
+                payload,
+            });
+            Ok(())
+        },
+    )?;
+    Ok(())
+}
+
+/// `mods.call`: routed to the mod that serves it, and served about the entity in
+/// that mod's instance for the call's depth, a run of its own inside the caller's.
+/// A call back into a mod's run on an entity in progress is refused: it traps the
+/// caller.
+fn call(
+    mut s: Cx<'_>,
+    (unit, function, handle, args): (u64, u64, u64, Vec<u8>),
+) -> Result<(Answer,)> {
+    let h = s.data_mut();
+    let target = h.router.route(unit, function).map_err(Error::msg)?;
+    h.router.enter(target, handle).map_err(Error::msg)?;
+    let depth = h.router.depth();
+    let e = instance(&mut s, target, depth - 1)?;
+    let (answer,) = e.serve.call(&mut s, (unit, function, handle, args))?;
+    s.data_mut().router.leave();
+    Ok((answer,))
+}
+
+/// `mods.things`: each script that offers the trait `find` names, on the entity
+/// `on` or on every entity, as its entity and its offer. Entities in the order
+/// they run in; on each, the offering scripts in the order their mods load.
+fn things(mut s: Cx<'_>, (find, on): (u64, Option<u64>)) -> Result<(Vec<(u64, u64)>,)> {
+    let h = s.data_mut();
+    let mods = h.mods.clone();
+    let offers = h.router.offers(find);
+    let world = h.world();
+    let entities = match on {
+        Some(bits) => entity(bits).into_iter().collect(),
+        None => carriers(world, |_| true),
+    };
+    let mut rows = Vec::new();
+    for e in entities {
+        let Some(scripts) = world.get::<Scripts>(e) else {
+            continue;
+        };
+        for &(m, offer) in &offers {
+            let Some(info) = mods.get(m) else {
+                continue;
+            };
+            let carried = (info.scripts.iter())
+                .filter(|(_, o)| *o == offer)
+                .any(|(unit, _)| scripts.get(&info.name, unit).is_some());
+            if carried {
+                rows.push((e.to_bits(), offer));
+            }
+        }
+    }
+    Ok((rows,))
+}
+
+/// Every run is a transaction, and each call within it that can fail is one
+/// inside it: one undone puts back the script states, wakes and keys it changed and
+/// drops what it sent.
+fn transaction_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
+    i.func_wrap("begin", |mut s: Cx<'_>, (): ()| {
+        let h = s.data_mut();
+        let sent = h.outbox.len();
+        h.journal.begin(sent);
+        Ok(())
+    })?;
+    i.func_wrap("end", |mut s: Cx<'_>, (keep,): (bool,)| {
+        let h = s.data_mut();
+        let mut journal = std::mem::take(&mut h.journal);
+        let mut outbox = std::mem::take(&mut h.outbox);
+        journal.end(keep, h.world(), &mut outbox);
+        (h.journal, h.outbox) = (journal, outbox);
+        Ok((keep,))
+    })?;
+    Ok(())
+}

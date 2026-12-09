@@ -1,17 +1,18 @@
 # patina-bevy: Patina scripts as Bevy components
 
 Write a component's behaviour in [Patina](https://github.com/Manifold-Game/patina-lang),
-attach it to an entity, and the plugin runs it every frame. The scripts compile to one
-WebAssembly component that runs in wasmtime. A script can't crash your game: a script
-that faults or never ends is stopped, and its entity keeps the vars it had. Use it to
-let players mod your game, or to write the game's own behaviour in a language that
-reloads without a Rust rebuild.
+attach it to an entity, and the plugin runs it every frame. Scripts come in mods: each
+mod compiles to one WebAssembly component that runs in wasmtime, and several mods run
+together, calling each other and hearing each other's events. A script can't crash
+your game: a script that faults or never ends is stopped, and every script it reached
+keeps the vars it had. Use it to let players mod your game, or to write the game's own
+behaviour in a language that reloads without a Rust rebuild.
 
-**A starting point.** This host is a starter: about a thousand lines that show hosting
-Patina in an engine is easy. It covers `Transform`, time, the keyboard, spawning,
-waits, signals from the game and swapping a running game's scripts. Full Bevy support
-(more components and resources, physics hits, assets, file watching) is for the
-community to grow from here. Each new member is four small edits
+**A starting point.** This host is a starter: about three thousand lines that show
+hosting Patina in an engine is easy. It covers `Transform`, time, the keyboard,
+spawning, waits, signals from the game, several mods loaded as assets, and swapping a
+running mod's code when its files are saved. Full Bevy support (more components and
+resources, physics hits) is for the community to grow from here. Each new member is four small edits
 ([below](#giving-scripts-a-new-host-member)), and
 [writing a host](https://github.com/Manifold-Game/patina-lang/blob/a366c3a25388d2d0a0333c00fcbd7e6cfc11ce68/docs/hosts.md) explains the model underneath.
 
@@ -42,13 +43,15 @@ scripts to entities:
 
 ```rust
 use bevy::prelude::*;
-use patina_bevy::{PatinaPlugin, Scripts, compile};
+use patina_bevy::{PatinaMod, PatinaPlugin, Scripts, build};
 
 fn main() {
-    let scripts = compile(&[("spinner.pta", include_str!("spinner.pta"))])
-        .unwrap_or_else(|e| panic!("{e}"));
+    let game = PatinaMod::new("game", "0.1.0")
+        .expect("a mod's name")
+        .script("spinner.pta", include_str!("spinner.pta"));
+    let mods = build(&[game]).unwrap_or_else(|e| panic!("{e}"));
     App::new()
-        .add_plugins((DefaultPlugins, PatinaPlugin::new(scripts)))
+        .add_plugins((DefaultPlugins, PatinaPlugin::new(mods)))
         .add_systems(Startup, |mut commands: Commands| {
             commands.spawn((Transform::default(), Scripts::new(["Spinner"])));
         })
@@ -56,29 +59,34 @@ fn main() {
 }
 ```
 
-- `compile` takes every script file of your game, each as a name and its text. It
-  returns the compiled component, or every error with its file, line and column.
-- `PatinaPlugin::new` loads that component. Each `Update`, it runs the scripts of
-  every entity that carries `Scripts`.
-- `Scripts::new(["Spinner"])` attaches the script `Spinner` to an entity. An entity
-  can run several: `Scripts::new(["Spinner", "Mover"])`. Remove the component, or
-  despawn the entity, to stop them.
+- `PatinaMod` is a mod: its name, its version, the mods it uses, and its script
+  files, each as a path and its text. A game's own scripts are one mod.
+- `build` takes every mod of your game. It returns them built, or every error with
+  its mod, file, line and column.
+- `PatinaPlugin::new` loads them. Each `Update`, it runs the scripts of every entity
+  that carries `Scripts`.
+- `Scripts::new(["Spinner"])` attaches the script `Spinner` to an entity: by its name
+  when one mod has a script of that name, else by its mod's (`game::Spinner`). An
+  entity can run several, of any mods: `Scripts::new(["Spinner", "doors::Door"])`.
+  Remove the component, or despawn the entity, to stop them.
+
+To load mods from folders instead, see [Mods](#mods).
 
 `examples/spinning.rs` is a windowed scene with three scripted cubes. Run it with
 `cargo run --example spinning --features window`. The `window` feature turns on
 Bevy's default plugins, so the crate itself never needs a renderer.
 `tests/headless.rs` runs the same scripts in a `MinimalPlugins` app with no window.
 
-### Compiled when the app starts
+### Built when the app starts
 
-The plugin compiles scripts at startup, not in a build script, for three reasons:
+The plugin builds mods at startup, not in a build script, for three reasons:
 
 - The compiler is a library.
-- A whole game's scripts compile in milliseconds.
-- When you change a script, you run the game again. Nothing needs rebuilding.
+- A whole game's mods build in milliseconds.
+- When you change a script, the running game swaps it in. Nothing needs rebuilding.
 
-A game that ships its scripts already built can call `compile` from a build script
-and pass the bytes in with `Compiled::from_parts`.
+A game that ships its mods already built can build them ahead of time and pass each
+one's bytes in with `BuiltMod::from_parts`, then `ModSet::from_built`.
 
 ## Writing a script component
 
@@ -105,7 +113,7 @@ Inside a script:
 | `e.Health?`, `world.all(Health)` | another entity's script, and every entity running one (below) |
 | `time.delta`, `time.elapsed` | the last frame's length, and time since start |
 | `keys.pressed(key: .space)`, `keys.just_pressed(key: .key_w)` | the keyboard |
-| `print("…")`, `log.info("…")`, `log.warn("…")` | Bevy's log, under the target `patina` |
+| `print("…")`, `log.info("…")`, `log.warn("…")` | Bevy's log, under the target `patina`, and a `ScriptLog` message |
 
 Distances, angles and times are typed quantities, so their units are checked:
 
@@ -206,9 +214,10 @@ script Turret {
 - If the entity goes after the check, in the same run (the function despawned it),
   a later call runs on a fresh copy of the script at its starting values, which is
   never kept. Nothing traps.
-- A function called on another entity can't `wait`, `start` a call or `emit` an
-  event: the build refuses one that does, naming it. Call it from a handler of its
-  own entity instead.
+- A function called on another entity runs as a run of its own on that entity: an
+  event it emits is heard there, a call it starts is that entity's, and one that
+  waits pauses its caller until it returns (`let total = bell.Bell.toll(3)`, through
+  a checked entity).
 
 ### Waiting and tasks
 
@@ -286,13 +295,15 @@ that waits for it (`wait signal`, or an arm of `wait first`) wakes with its valu
 after the frame's handlers. A script's own events (`emit`) wake its entity's waits
 too. `Payload` writes the values in the order the event declares them.
 
-### Swapping a running game's scripts
+### Swapping a running mod's code
 
-Compile the scripts again while the game runs, and hand the result to
-`PatinaControl::swap`: the next frame runs the new code.
+Hand a mod's new source to `PatinaControl::swap` while the game runs: the next frame
+runs its new code, and the other mods keep running. A mod loaded as an asset is
+swapped in when its asset changes, and with the `watch` feature that is when one of
+its files is saved ([Mods](#mods)).
 
 ```rust
-let edited = patina_bevy::compile(&[("counter.pta", text)])?;
+let edited = PatinaMod::new("game", "0.1.0")?.script("counter.pta", text);
 control.swap(edited);
 // later: what the swap did, for the game to show
 for note in control.take_notes() {
@@ -308,14 +319,20 @@ code from the wait they are at, when the new code has that wait (the same functi
 the same place in it, the same locals); else they are dropped. A script whose
 `on spawn` ran doesn't run it again. `take_notes` says what changed: each var
 widened, renamed, started again, added or dropped, and each function whose paused
-calls were dropped. Code that doesn't load is warned of, and the old code runs on.
+calls were dropped. A mod swapped in under a new name is added to the running mods.
+
+When the swapped mod's interface changed (a `pub fn` added, a `pub var` renamed), each
+mod that depends on it is built again against the new one. If any of them no longer
+builds, the whole swap is refused: `take_refusals` says why, and the old code of every
+mod runs on.
 
 ### When a script fails
 
 A handler can fault: an overflow, a failed call nobody handled, or its work budget
 spent. When that happens, the plugin logs a warning and stops the handler. Every
-script's vars stay as they were before the run: the entity's own, and those of
-other entities' scripts it called. The other scripts carry on.
+script's vars stay as they were before the run: the entity's own, those of other
+entities' scripts it called, and those of the other mods' scripts it called. What it
+raised is never heard. The other scripts carry on.
 
 Changes the handler already made to the world stay made: a translate before the
 fault has happened. The budget is `PatinaPlugin::DEFAULT_FUEL`, about ten million
@@ -328,16 +345,133 @@ systems around them, use `.before(PatinaSet)` or `.after(PatinaSet)`. Within a
 frame:
 
 1. Entities run in the order the plugin first saw them carry `Scripts`; entities
-   first seen in the same frame run in `Entity` order.
+   first seen in the same frame run in the order they were spawned (their indices').
 2. On each entity, first every newly added script's `on spawn`, then every script's
    `on update`, each in the order the scripts were added.
-3. Then each `signal` fired through `PatinaControl`, in the order it was fired.
+3. Then each `signal` fired through `PatinaControl`, in the order it was fired, to
+   each mod with a script on the entity, in the order the mods load.
 4. Then each entity's paused calls that are due run, entity by entity in the same
-   order.
+   order, and on each entity mod by mod.
 
-A swap of the scripts' code comes before all of it.
+After each run, what it sent is handed on before the next run starts: each event
+another mod hears, then each answer a paused call waits for, in the order sent, each a
+run of its own. A swap of a mod's code comes before all of it.
 
 An entity a script spawns starts on the next frame.
+
+## Mods
+
+A mod is a folder of scripts with a manifest. Several mods run together: a mod calls
+the `pub fn`s of the mods it depends on, finds what offers their traits, and hears
+their events.
+
+```text
+assets/mods/doors/
+    mod.toml              the manifest
+    scripts/*.pta         its scripts: every `.pta` under scripts/, in folders too
+    interface.pta         for a mod with no scripts: the interface it offers
+    interfaces/lamps.pta  an optional dependency's interface, for when it isn't loaded
+```
+
+```toml
+[package]
+name = "doors"
+version = "1.0.0"
+
+[deps]
+belts = "0.2"                                   # needs belts 0.2.x
+lamps = { version = "1", optional = true }      # uses lamps 1.x when it is loaded
+```
+
+A mod's name is lowercase letters, digits, `-` and `_`, starting with a letter. Its
+version is semver, and each dependency names the versions it accepts.
+
+Load mods as Bevy assets, with Bevy's `AssetPlugin` added first:
+
+```rust
+App::new()
+    .add_plugins(DefaultPlugins)
+    .add_plugins(PatinaPlugin::load(["mods/belts/mod.toml", "mods/doors/mod.toml"]))
+    .run();
+```
+
+The scripts start once every mod has loaded and the set builds. Mods that don't build
+together are warned of, and `PatinaControl::take_refusals` gives every reason. A game
+can also make mods in code (`PatinaMod::new(…)?.uses("belts", "0.2")?.script(…)`) and
+`build` them, as in [Adding it to a Bevy game](#adding-it-to-a-bevy-game).
+
+**Loading order.** Each mod loads after the mods it depends on; the others keep the
+order they were given in. The set is refused when two mods share a name, a required
+dependency is missing, a loaded dependency's version isn't one its dependent accepts,
+or the dependencies form a cycle (the refusal names it: `a -> b -> a`). An optional
+dependency that isn't loaded is no reason to refuse.
+
+**Calls between mods.** A mod names a dependency's `pub` scripts, traits and types as
+its own (`needs belt: Belt`), or by the dependency's name (`belts.Belt`). Its code
+calls their `pub fn`s and reads their `pub var`s; each call runs in the dependency's
+component, on that script's state on the entity, and comes back with its result. A
+call into a mod that is already running in the same chain of calls is refused: it
+traps the caller.
+
+```
+pub script Belt {
+    pub var moved = 0
+
+    pub fn carry(load: int) -> int {
+        moved += load
+        return moved
+    }
+}
+```
+
+```
+pub script Door {
+    needs belt: Belt
+
+    on update {
+        let moved = belt.carry(2)
+        print("moved {moved}")
+    }
+}
+```
+
+**Failures.** A run is a transaction, and so is each call within it that can fail. A
+call into another mod that fails (`fail .broke`, handled with `??`) undoes what it
+did, in every mod it reached, and drops the events it raised; the caller's own work
+stays. A run that faults undoes all of its work, in every mod.
+
+**Traits.** `world.all(Glows)` finds every script that offers the trait `Glows`, of
+every loaded mod: entity by entity in the order entities run in, and on each entity
+in the order the mods load. A call through a trait reaches the mod that offers it,
+even one that doesn't depend on the caller's mod. A mod of only an `interface.pta` (a
+contract of shared traits and types) offers its traits for other mods to implement
+and find.
+
+**`if mod`.** `if mod lamps { … }` asks whether the optional dependency `lamps` is
+loaded. Its names are usable only inside `if mod lamps`. When it isn't loaded, the mod
+builds against `interfaces/lamps.pta` if it carries one; without it, `if mod` still
+works, and each use of the dependency's names is refused (P0233).
+
+**Events.** A `pub` event of a `pub` script is heard by the other mods' scripts on the
+same entity that handle it (`on belt.carried(load: int)`), after the run that raised
+it, each mod in a run of its own, in the order the mods load. The raising mod's own
+handlers hear it first, inside that run. An event that isn't `pub` is its own mod's:
+another mod can't name it.
+
+**Paused calls across mods.** A `pub fn` that waits, called from another mod, runs in
+a task of its own mod, and its caller's paused call goes on when it returns. Each
+mod's paused calls on an entity are its own, resumed in a run of that mod.
+
+**Swapping one mod.** See [Swapping a running mod's code](#swapping-a-running-mods-code):
+the other mods keep their code and their state.
+
+**Watching files.** With the crate's `watch` feature (Bevy's `file_watcher`), a mod
+loaded as an asset is swapped in when its `mod.toml`, a script it has, or an interface
+it carries is saved. A script file added to `scripts/` joins at the mod's next change.
+
+```toml
+patina-bevy = { git = "https://github.com/Manifold-Game/patina-bevy", features = ["watch"] }
+```
 
 ## Giving scripts a new host member
 
@@ -369,7 +503,7 @@ A getter that only reads also lists `"read"` in its `call_modes`.
 host fn Entity.look_at(target: Vec3) = "Transform.look_at"
 ```
 
-**4. The answer** (`src/host.rs`). Add one `func_wrap` to the interface's linker
+**4. The answer** (`src/host/mod.rs`). Add one `func_wrap` to the interface's linker
 instance:
 
 ```rust
@@ -392,21 +526,84 @@ The core carries these WIT types:
 
 ## What isn't supported yet
 
-- **Waiting for a change, or for another entity's event.** A script can wait for a
-  time, a condition, its entity's own events and `signal`, but not for a var's change
-  or an event of another entity's script: the build refuses it.
+- **Waiting for a change, or for another mod's event.** A script can wait for a time,
+  a condition, `signal`, and an event of its own mod's scripts on any entity
+  (`wait d.Door.opened`, which ends with `none` when that entity goes), but not for a
+  var's change or an event of another mod's script: the build refuses it (the
+  compiler's P0820).
+- **Waiting through a handle.** A call that waits on another entity's script pauses
+  its caller when it goes through a checked entity (`bell.Bell.toll(3)`), but not
+  through a handle (`if let b = e.Bell? { b.toll(3) }`): the compiler doesn't count
+  that call as waiting, so its caller traps when it runs.
+- **Conserved amounts.** The host keeps no ledger, so a `stock` is refused.
+- **Unloading a mod.** A running mod can be swapped or added, not taken away.
 - **Hits.** There is no physics in the plugin, so no handle comes from a hit or a
   ray: add one as a host member returning an `Entity`, and the rest works.
 - **Searching by distance.** `world.all(Health, within: 5m, of: v)` is refused. Find
   them all and measure each.
-- **Waiting in a call on another entity.** A function called on another entity runs
-  inside the caller's handler, so it can't wait, start a call or emit an event.
 - **Components and resources beyond those above.** Each one is a host member to
   add (see the previous section).
-- **Watching the script files.** `PatinaControl::swap` takes new code, but the plugin
-  doesn't watch `scripts/` for saves: a game compiles and swaps when it chooses.
 - **Carrying a struct field by field.** A var whose struct changed, or whose enum
   gained a case, starts again rather than keeping the fields that stayed.
+
+## Calls made
+
+Design decisions in this host, with their reasons.
+
+- **A mod is a folder with `mod.toml`.** TOML with `[package]` and `[deps]`, as a
+  Cargo manifest reads: the format Rust and Bevy developers know, and the shape
+  Manifold's mods use. A dependency's version is a semver requirement, checked when
+  the set loads, so a mod that needs a newer dependency says so instead of failing at
+  a call.
+- **A mod offers the interface its code gives.** The interface is built from the
+  mod's scripts; `interface.pta` is only for a mod with no code (a contract of shared
+  traits and types, or one another toolchain wrote). A mod with both is refused: one
+  source of truth.
+- **An optional dependency left out builds against its vendored interface.** A mod
+  carries `interfaces/<dep>.pta` for each optional dependency it names; without one,
+  only uses of that dependency's names are refused (P0233), as the core says.
+- **Load order is depth-first, stable in the order given.** The same mods always load
+  in the same order, which fixes the order of traits found, events heard and resumes.
+  Cycles are refused, naming the cycle.
+- **Scripts are named `mod::Unit`, or `Unit` when one mod has it.** A game's own
+  scripts stay short, and two mods with a `Door` must be told apart. A name that is
+  ambiguous or unknown is warned of once and doesn't run, rather than guessed.
+- **State is per (mod, script) on the entity's `Scripts`.** Two mods may each have a
+  `Door`. Paused calls are kept per mod on each entity, since each mod's module
+  resumes its own.
+- **Every call between mods and onto another entity goes through the host.** One
+  wasmtime store holds every mod's instances, one per depth of calls in progress,
+  made when first needed (a component instance can't be entered while it runs). The
+  router (`patina_link::generic::calls::Router`) says which mod serves a call, and
+  refuses one into a mod already running on that entity. Fuel is shared by the whole
+  run, whichever mod spends it.
+- **Rollback is a journal on the host.** The module begins and ends a transaction
+  around each run and each call that can fail; the host journals each state saved,
+  each wake and each listen, puts them back, newest first, when one is undone, and
+  drops what it sent. A trap undoes the whole run and restarts the store, since a
+  trapped instance can't be entered again. The world's own changes (a translate, a
+  spawn) are not journaled: they stay made, as before.
+- **What a run sends is handed on after the outermost run.** An event another mod
+  hears, an answer a paused call waits for, and an entity's gone notice each run as a
+  run of their own, in the order sent: the toy and net hosts' order, so the core's
+  model of several mods holds here (`tests/model.rs` compares them).
+- **An event is heard on its entity, by mods with a script there.** A `hear` runs a
+  mod's handlers of the scripts on that entity; a mod with none there has nothing to
+  run, so it isn't entered.
+- **Entities seen in the same frame run in spawn order.** Bevy's `Entity` order is
+  not the spawn order (its bits count down), so the plugin orders by index, which is
+  the spawn order while no index is reused.
+- **A swap rebuilds the changed mod and the dependents of any mod whose interface
+  changed, or nothing.** Dependents are checked again against what they call; a swap
+  any of them fails is refused whole, so the running set is always one that builds. A
+  swap of a mod not running adds it, and its optional dependents are built again so
+  that `if mod` sees it.
+- **File watching is Bevy's.** A mod's loader reads every file through Bevy's asset
+  reader, so each is a dependency of the mod's asset; with `file_watcher` on, Bevy
+  reloads the asset when one changes and the plugin swaps it in. It is a feature
+  (`watch`), since it turns on Bevy's multi-threaded task pools and `notify`.
+- **Script logs are also messages.** `ScriptLog` carries each line with its mod and
+  entity, so a game can show a console and a test can read a transcript.
 
 ## Working on the core alongside
 

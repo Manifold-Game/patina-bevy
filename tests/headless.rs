@@ -1,6 +1,8 @@
 //! The plugin in an app with no window: `MinimalPlugins`, a fixed step of time, and
 //! scripts on entities, checked frame by frame.
 
+mod support;
+
 use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
@@ -8,7 +10,8 @@ use bevy::input::ButtonInput;
 use bevy::input::keyboard::KeyCode;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use patina_bevy::{PatinaPlugin, Scripts, compile};
+use patina_bevy::{PatinaPlugin, Scripts};
+use support::compile;
 
 const SPINNER: &str = include_str!("../examples/scripts/spinner.pta");
 const MOVER: &str = include_str!("../examples/scripts/mover.pta");

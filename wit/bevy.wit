@@ -86,31 +86,69 @@ interface log {
 }
 
 /// Each script's state, which the plugin keeps on its entity's `Scripts` (see
-/// `guest.instances` in host.json). Scripts never call these: the module does.
+/// `guest.instances` in host.json). Scripts never call these: the module does. A
+/// `unit` is a script of the calling mod, by its name: each mod's module reads and
+/// writes its own scripts' states, and reaches another mod's through `mods.call`.
 interface instances {
-    /// The state of script `unit` on the entity, or none when it doesn't run it.
+    /// The state of the calling mod's script `unit` on the entity, or none when the
+    /// entity doesn't run it.
     load: func(unit: string, handle: u64) -> option<list<u8>>;
     save: func(unit: string, handle: u64, state: list<u8>);
-    /// Every entity that runs script `unit`, in the order entities run in:
-    /// `world.all(Unit)`.
+    /// Every entity that runs the calling mod's script `unit`, in the order
+    /// entities run in: `world.all(Unit)`.
     all: func(unit: string) -> list<u64>;
 }
 
-/// When an entity's paused calls are next due, which the plugin keeps on its
-/// `Scripts`. The module calls it; scripts never do.
+/// When a mod's paused calls on an entity are next due, and the answers between
+/// runs, which the plugin keeps on the entity's `Scripts`. The module calls these;
+/// scripts never do.
 interface tasks {
     /// The earliest time, in milliseconds since the app started, a paused call of
-    /// the entity waits for: -1 when none waits, 0 for the next resume.
+    /// the mod on the entity waits for: -1 when none waits, 0 for the next resume.
     wake: func(handle: u64, at: s64);
+    /// An answer sent on `key`: a waiting function's result, or an event a paused
+    /// call on another entity waits for. The plugin hands it to `deliver` after the
+    /// run, for each entity whose paused calls listen for the key.
+    send: func(key: u64, payload: list<u8>);
+    /// Every key the mod's paused calls on the entity wait for an answer on.
+    listen: func(handle: u64, keys: list<u64>);
+}
+
+/// Mods running together: calls into another mod's functions or onto another
+/// entity's script, what offers a trait, and events other mods hear. The module
+/// calls these; scripts never do. Every value crosses as patina-wire 1 bytes, which
+/// the plugin never reads.
+interface mods {
+    /// Call function `function` of unit `unit` about the entity `handle`, its
+    /// arguments as `args`: its result's bytes, or `err` with what it failed with.
+    /// The plugin routes it to the mod that serves it and runs that mod's `serve`.
+    call: func(unit: u64, function: u64, handle: u64, args: list<u8>) -> result<list<u8>, list<u8>>;
+    /// Whether the mod `name` is loaded: what `if mod name` asks.
+    loaded: func(name: string) -> bool;
+    /// What offers the trait `find` names: on the entity `on`, or on every entity
+    /// when none. Each row is the entity and the offering unit.
+    things: func(find: u64, on: option<u64>) -> list<tuple<u64, u64>>;
+    /// An event other mods may hear, raised about the entity `handle`.
+    raise: func(event: u64, handle: u64, payload: list<u8>);
+}
+
+/// Every run is a transaction, and a call that can fail is one inside it: what a
+/// transaction undone changed of the scripts' state the plugin puts back. The
+/// module calls these; scripts never do.
+interface transactions {
+    /// A run, or a call within one that can fail, starts.
+    begin: func();
+    /// The transaction begun last ends: kept when `keep`, else undone.
+    end: func(keep: bool) -> bool;
 }
 
 /// A mod's component, as the plugin runs it: `run` runs a handler by its
-/// qualified name (`Spinner.update`) for an entity, `resume` runs the entity's
-/// paused calls that are due at `now` (milliseconds since the app started), and
-/// `fire` gives the entity's scripts an event of Bevy's (`signal`, in host.json's
-/// `surface.events`): their handlers of it run, and their paused calls that wait
-/// for it wake. `payload` is the event's values, as `patina_link::generic::Payload`
-/// writes them.
+/// qualified name (`Spinner.update`) for an entity, `resume` runs the mod's paused
+/// calls on the entity that are due at `now` (milliseconds since the app started),
+/// and `fire` gives the mod's scripts on the entity an event of Bevy's (`signal`,
+/// in host.json's `surface.events`): their handlers of it run, and their paused
+/// calls that wait for it wake. `payload` is the event's values, as
+/// `patina_link::generic::Payload` writes them.
 world script {
     import transform;
     import entities;
@@ -119,7 +157,16 @@ world script {
     import log;
     import instances;
     import tasks;
+    import mods;
+    import transactions;
     export run: func(entry: string, handle: u64) -> s64;
     export resume: func(handle: u64, now: s64);
     export fire: func(event: string, handle: u64, payload: list<u8>);
+    /// A call of this mod's function, routed by the plugin: a run of its own about
+    /// the entity `handle`.
+    export serve: func(unit: u64, function: u64, handle: u64, args: list<u8>) -> result<list<u8>, list<u8>>;
+    /// Another mod's event, raised about the entity `handle`.
+    export hear: func(event: u64, handle: u64, payload: list<u8>);
+    /// An answer sent on `key`, for the mod's paused calls on the entity `handle`.
+    export deliver: func(handle: u64, key: u64, payload: list<u8>);
 }

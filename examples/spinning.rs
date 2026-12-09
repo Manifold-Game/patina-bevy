@@ -1,13 +1,13 @@
 //! A window with three cubes: one turned by the `Spinner` script, one slid away and
-//! removed by `Mover`, and one the arrow keys steer, its script written here as a
-//! string.
+//! removed by `Mover`, both of the mod `game`, and one the arrow keys steer, by the
+//! script of a second mod, `controls`, written here as a string.
 //!
 //! ```text
 //! cargo run --example spinning --features window
 //! ```
 
 use bevy::prelude::*;
-use patina_bevy::{PatinaPlugin, Scripts, compile};
+use patina_bevy::{PatinaMod, PatinaPlugin, Scripts, build};
 
 const STEER: &str = r#"
 script Steer {
@@ -25,14 +25,16 @@ script Steer {
 "#;
 
 fn main() {
-    let scripts = compile(&[
-        ("spinner.pta", include_str!("scripts/spinner.pta")),
-        ("mover.pta", include_str!("scripts/mover.pta")),
-        ("steer.pta", STEER),
-    ])
-    .unwrap_or_else(|e| panic!("{e}"));
+    let game = PatinaMod::new("game", "0.1.0")
+        .expect("a mod's name")
+        .script("spinner.pta", include_str!("scripts/spinner.pta"))
+        .script("mover.pta", include_str!("scripts/mover.pta"));
+    let controls = PatinaMod::new("controls", "0.1.0")
+        .expect("a mod's name")
+        .script("steer.pta", STEER);
+    let mods = build(&[game, controls]).unwrap_or_else(|e| panic!("{e}"));
     App::new()
-        .add_plugins((DefaultPlugins, PatinaPlugin::new(scripts)))
+        .add_plugins((DefaultPlugins, PatinaPlugin::new(mods)))
         .add_systems(Startup, scene)
         .run();
 }

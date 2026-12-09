@@ -1,0 +1,6 @@
+[package]
+name = "bulbs"
+version = "0.1.0"
+
+[deps]
+named = "0.1"
