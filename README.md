@@ -15,7 +15,7 @@ from the game, several mods loaded as assets, swapping a running mod's code when
 files are saved, and unloading one. Full Bevy support (more components and
 resources, physics hits) is for the community to grow from here. Each new member is four small edits
 ([below](#giving-scripts-a-new-host-member)), and
-[writing a host](https://github.com/Manifold-Game/patina-lang/blob/2e2848c6250ee9704ad65876e63ca63c581d73cb/docs/hosts.md) explains the model underneath.
+[writing a host](https://github.com/Manifold-Game/patina-lang/blob/80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef/docs/hosts.md) explains the model underneath.
 
 ```
 script Spinner {
@@ -29,7 +29,7 @@ script Spinner {
 
 Bevy 0.20.1, on Rust 1.97 (`rust-toolchain.toml`). The crate depends on Patina's
 compiler crates by git, pinned to one commit of
-[patina-lang](https://github.com/Manifold-Game/patina-lang/tree/2e2848c6250ee9704ad65876e63ca63c581d73cb).
+[patina-lang](https://github.com/Manifold-Game/patina-lang/tree/80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef).
 
 ## Adding it to a Bevy game
 
@@ -135,9 +135,9 @@ Text can't show a distance directly. Show it as a number of metres instead:
 
 The rest of the language works too: structs, enums, lists, maps, optionals,
 functions, `fails`, events, `for` and `while`. The
-[language reference](https://github.com/Manifold-Game/patina-lang/blob/2e2848c6250ee9704ad65876e63ca63c581d73cb/docs/reference/README.md) covers every construct, the
-[grammar](https://github.com/Manifold-Game/patina-lang/blob/2e2848c6250ee9704ad65876e63ca63c581d73cb/docs/grammar.md) is its formal form, and
-[`conformance/core/`](https://github.com/Manifold-Game/patina-lang/tree/2e2848c6250ee9704ad65876e63ca63c581d73cb/conformance/core) has a short example of each rule.
+[language reference](https://github.com/Manifold-Game/patina-lang/blob/80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef/docs/reference/README.md) covers every construct, the
+[grammar](https://github.com/Manifold-Game/patina-lang/blob/80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef/docs/grammar.md) is its formal form, and
+[`conformance/core/`](https://github.com/Manifold-Game/patina-lang/tree/80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef/conformance/core) has a short example of each rule.
 
 `+=`, `-=`, `*=` and `/=` on a `Transform` field read it, apply the operator and
 set it. The entity they change is worked out once, so write `entity.translation +=
@@ -562,7 +562,7 @@ what a script writes of the first two where it writes it.
   run and moves them when a swap renames their var. On Bevy it needs a home that
   outlives entities and a rule for a despawned entity's amounts, which is a game's
   economy to decide, not this starter's. The core's hosts show the mechanism
-  ([the ledger](https://github.com/Manifold-Game/patina-lang/blob/2e2848c6250ee9704ad65876e63ca63c581d73cb/docs/hosts.md#conserved-amounts-the-ledger)).
+  ([the ledger](https://github.com/Manifold-Game/patina-lang/blob/80f1d1eb3ac106c6c80a4e1e3222325bc63da0ef/docs/hosts.md#conserved-amounts-the-ledger)).
 - **Saved games, and upgrades.** The scripts' state lives on `Scripts` while the
   game runs, and a swap carries it into new code; a game can't save it yet. A
   script's state keeps the entities its vars hold as their `Entity` bits, and a
