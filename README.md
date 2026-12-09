@@ -216,8 +216,10 @@ script Turret {
   never kept. Nothing traps.
 - A function called on another entity runs as a run of its own on that entity: an
   event it emits is heard there, a call it starts is that entity's, and one that
-  waits pauses its caller until it returns (`let total = bell.Bell.toll(3)`, through
-  a checked entity).
+  waits pauses its caller until it returns, through a checked entity (`let total =
+  bell.Bell.toll(3)`) or a handle (`if let b = e.Bell? { b.toll(3) }`, or one a var
+  kept): the caller waits with it, so `start` takes a function whose one call that
+  waits goes through a handle.
 
 ### Waiting and tasks
 
@@ -456,7 +458,9 @@ works, and each use of the dependency's names is refused (P0233).
 same entity that handle it (`on belt.carried(load: int)`), after the run that raised
 it, each mod in a run of its own, in the order the mods load. The raising mod's own
 handlers hear it first, inside that run. An event that isn't `pub` is its own mod's:
-another mod can't name it.
+another mod can't name it. A paused call may wait for one (`let load = wait
+belt.carried`, alone or as an arm of `wait first`): the raising mod's run sends it on
+after it ends, and the waiting call takes it at its next resume.
 
 **Paused calls across mods.** A `pub fn` that waits, called from another mod, runs in
 a task of its own mod, and its caller's paused call goes on when it returns. Each
@@ -526,15 +530,15 @@ The core carries these WIT types:
 
 ## What isn't supported yet
 
-- **Waiting for a change, or for another mod's event.** A script can wait for a time,
-  a condition, `signal`, and an event of its own mod's scripts on any entity
-  (`wait d.Door.opened`, which ends with `none` when that entity goes), but not for a
-  var's change or an event of another mod's script: the build refuses it (the
-  compiler's P0820).
-- **Waiting through a handle.** A call that waits on another entity's script pauses
-  its caller when it goes through a checked entity (`bell.Bell.toll(3)`), but not
-  through a handle (`if let b = e.Bell? { b.toll(3) }`): the compiler doesn't count
-  that call as waiting, so its caller traps when it runs.
+- **Waiting for a change.** A script can wait for a time, a condition, `signal`, an
+  event of a script on any entity (`wait d.Door.opened`, which ends with `none` when
+  that entity goes), and an event of another mod's script it needs (`wait
+  belt.carried`), but not for a var's change.
+- **Reaching another mod's script on another entity.** `world.all(Door)` and `if let
+  d: Entity with Door = e` answer from the calling mod's scripts, so a script finds
+  none of another mod's on other entities, and can't call or wait on one there.
+  Traits reach across mods (`world.all(Glows)`), and a need reaches another mod's
+  script on its own entity.
 - **Conserved amounts.** The host keeps no ledger, so a `stock` is refused.
 - **Unloading a mod.** A running mod can be swapped or added, not taken away.
 - **Hits.** There is no physics in the plugin, so no handle comes from a hit or a

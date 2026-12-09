@@ -2,9 +2,9 @@
 //! scripts on its entity, a private one only by its own mod's; a function of
 //! another mod that waits, its caller's paused call resumed with its answer; a wait
 //! for an event of another entity's script, ended by the event or by the entity
-//! going. Each program
-//! is one of the core's (`conformance/mods/`, `conformance/net/`), its scripts on
-//! entities.
+//! going; and a wait for an event of another mod's script on its own entity. Each
+//! program is one of the core's (`conformance/mods/`, `conformance/net/`), its
+//! scripts on entities.
 
 mod support;
 
@@ -361,8 +361,9 @@ script Guard {
 
 #[test]
 fn a_wait_for_another_entitys_event_ends_with_its_event_or_its_going() {
-    // Waiting for an event of another mod's script is the compiler's P0820 (not
-    // built yet), so the guard is the doors mod's own.
+    // The guard is the doors mod's own: another mod's script can't yet find a
+    // script of the doors mod on another entity (`world.all(Door)` finds the
+    // calling mod's scripts), so it can't name one to wait on.
     let both = format!(
         "{DOORS}
 {GUARD}"
@@ -385,4 +386,73 @@ fn a_wait_for_another_entitys_event_ends_with_its_event_or_its_going() {
         ]
     );
     assert_eq!(app.world_mut().run_script(guard, "Guard.report"), Ok(4));
+}
+
+const WATCHER: &str = r#"
+script Watcher {
+    needs belt: Belt
+    var seen = 0
+
+    fn watch() {
+        let first = wait belt.carried
+        seen += first.load
+        print("the watcher sees {first.load} by {first.by}")
+        let how = wait first {
+            belt.carried => 1
+            1s => 2
+        }
+        print("the race is won by {how}")
+        belt.carry(4)
+        let after = wait belt.carried
+        seen += after.load
+        print("after its own carry, {after.load} by {after.by}")
+    }
+
+    on spawn {
+        start watch()
+    }
+
+    fn report() -> int => seen
+}
+"#;
+
+const POKER: &str = r#"
+pub script Poker {
+    needs belt: Belt
+    var frame = 0
+
+    on update {
+        frame += 1
+        if frame == 3 {
+            belt.carry(2)
+        }
+    }
+}
+"#;
+
+#[test]
+fn a_wait_for_another_mods_event_on_its_own_entity_takes_its_values() {
+    let m = mods(&[
+        ("belts", &[], BELT),
+        ("pokers", &["belts"], POKER),
+        ("watchers", &["belts"], WATCHER),
+    ]);
+    let mut app = app_of(&m, PatinaPlugin::DEFAULT_FUEL);
+    let e = spawn(&mut app, &["Belt", "Poker", "Watcher"]);
+    let t = frames(&mut app, 20);
+    assert_eq!(
+        t,
+        [
+            "1: belt heard itself carry 1",
+            "3: belt carries 2",
+            "3: belt heard itself carry 2",
+            "3: the watcher sees 2 by a call",
+            "13: the race is won by 2",
+            "13: belt carries 4",
+            "13: belt heard itself carry 4",
+            // Sent after the watcher's run, so taken at its next resume.
+            "14: after its own carry, 4 by a call",
+        ]
+    );
+    assert_eq!(app.world_mut().run_script(e, "Watcher.report"), Ok(6));
 }

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use patina_bevy::{PatinaPlugin, Scripts};
+use patina_bevy::{PatinaPlugin, PatinaWorld, Scripts};
 use support::compile;
 
 /// A target: `hit` lowers its `hp` and lifts its entity a metre; at no `hp` left it
@@ -275,4 +275,63 @@ fn a_call_on_another_entity_may_emit_start_and_wait_there() {
             "5: the ringer hears 7",
         ]
     );
+}
+
+/// An asker whose calls that wait go through handles: one from `e.Bell?`, and one
+/// kept in a var. Each function that makes one waits with it, so `start` takes it.
+const HANDLE_ASKER: &str = r#"
+script Asker {
+    var kept: Bell? = none
+    var heard = 0
+
+    fn ask(n: int) -> int {
+        let bells = world.all(Bell)
+        if let e = bells[0] {
+            if let b = e.Bell? {
+                return b.toll(n)
+            }
+        }
+        return -1
+    }
+
+    fn ring(n: int) {
+        let total = ask(n)
+        heard += total
+        print("the asker hears {total}")
+    }
+
+    fn again() {
+        if let b = kept {
+            let total = b.toll(5)
+            print("the kept bell answers {total}")
+        }
+    }
+
+    on spawn {
+        start ring(3)
+        if let e = world.all(Bell)[0] {
+            kept = e.Bell?
+        }
+        start again()
+    }
+
+    fn report() -> int => heard
+}
+"#;
+
+#[test]
+fn a_call_that_waits_through_a_handle_pauses_its_caller() {
+    let mut app = app(&[("bell.pta", BELL), ("asker.pta", HANDLE_ASKER)]);
+    spawn(&mut app, &["Bell"]);
+    let asker = spawn(&mut app, &["Asker"]);
+    assert_eq!(
+        support::frames(&mut app, 6),
+        [
+            "2: the bell tolls 3",
+            "2: the bell tolls 5",
+            "5: the asker hears 3",
+            "5: the kept bell answers 8",
+        ]
+    );
+    assert_eq!(app.world_mut().run_script(asker, "Asker.report"), Ok(3));
 }
