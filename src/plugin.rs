@@ -37,7 +37,24 @@ pub struct PatinaSet;
 /// ```
 pub struct PatinaPlugin {
     mods: Mods,
-    fuel: u64,
+    settings: Settings,
+}
+
+/// How the plugin runs the scripts: each handler's work, and the seed of their
+/// draws.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Settings {
+    pub(crate) fuel: u64,
+    pub(crate) seed: u64,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            fuel: PatinaPlugin::DEFAULT_FUEL,
+            seed: PatinaPlugin::DEFAULT_SEED,
+        }
+    }
 }
 
 /// Where the plugin's mods come from.
@@ -54,11 +71,16 @@ impl PatinaPlugin {
     /// that one that never does stops within a frame.
     pub const DEFAULT_FUEL: u64 = 10_000_000;
 
+    /// The seed the scripts' draws (`random(in: 1..6)`) start from: the same each
+    /// time the game runs, so a run can be played again. Seed it from the clock
+    /// ([`Self::with_seed`]) for different numbers each time.
+    pub const DEFAULT_SEED: u64 = 0;
+
     /// The plugin, running `mods`.
     pub fn new(mods: ModSet) -> PatinaPlugin {
         PatinaPlugin {
             mods: Mods::Built(mods),
-            fuel: Self::DEFAULT_FUEL,
+            settings: Settings::default(),
         }
     }
 
@@ -71,13 +93,20 @@ impl PatinaPlugin {
     pub fn load<P: Into<String>>(paths: impl IntoIterator<Item = P>) -> PatinaPlugin {
         PatinaPlugin {
             mods: Mods::Assets(paths.into_iter().map(Into::into).collect()),
-            fuel: Self::DEFAULT_FUEL,
+            settings: Settings::default(),
         }
     }
 
     /// The work one handler may do before it is stopped ([`Self::DEFAULT_FUEL`]).
     pub fn with_fuel(mut self, fuel: u64) -> PatinaPlugin {
-        self.fuel = fuel;
+        self.settings.fuel = fuel;
+        self
+    }
+
+    /// The seed the scripts' draws start from ([`Self::DEFAULT_SEED`]). The same
+    /// seed, and the same runs in the same order, draw the same numbers.
+    pub fn with_seed(mut self, seed: u64) -> PatinaPlugin {
+        self.settings.seed = seed;
         self
     }
 }
@@ -90,7 +119,7 @@ impl Plugin for PatinaPlugin {
             .add_systems(Update, run_scripts.in_set(PatinaSet));
         match &self.mods {
             Mods::Built(set) => {
-                let runtime = Runtime::new(set.clone(), self.fuel)
+                let runtime = Runtime::new(set.clone(), self.settings)
                     .unwrap_or_else(|e| panic!("the Patina mods don't load: {e:#}"));
                 app.insert_resource(runtime);
             }
@@ -104,7 +133,7 @@ impl Plugin for PatinaPlugin {
                 let handles = (paths.iter()).map(|p| server.load(p.clone())).collect();
                 app.insert_resource(ModAssets {
                     handles,
-                    fuel: self.fuel,
+                    settings: self.settings,
                 })
                 .add_systems(Update, follow_assets.in_set(PatinaSet).before(run_scripts));
             }
@@ -169,7 +198,7 @@ impl PatinaControl {
 #[derive(Resource)]
 struct ModAssets {
     handles: Vec<Handle<PatinaMod>>,
-    fuel: u64,
+    settings: Settings,
 }
 
 /// The mods' assets followed: once every one has loaded, the set built and run;
@@ -199,7 +228,7 @@ fn follow_assets(world: &mut World) {
             return;
         }
         let started = build(&loaded).and_then(|set| {
-            Runtime::new(set, assets.fuel).map_err(|e| BuildError {
+            Runtime::new(set, assets.settings).map_err(|e| BuildError {
                 errors: vec![format!("the mods don't load: {e:#}")],
             })
         });

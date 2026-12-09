@@ -19,6 +19,7 @@
 //! listens for, wait in the outbox until the outermost run ends; then each is
 //! handed on in the order sent, each delivery a run of its own.
 
+pub(crate) mod dice;
 pub(crate) mod state;
 
 use std::sync::Arc;
@@ -31,8 +32,10 @@ use wasmtime::{Config, Engine, Store};
 
 use crate::build::{BuildError, BuiltMod, ModSet, Note};
 use crate::host::guest::{carriers, entity};
+use crate::plugin::Settings;
 use crate::scripts::Gone;
 use crate::{PatinaMod, Scripts};
+use dice::Dice;
 use state::{Exports, HostState, ModInfo, ModScript, Sent, instance};
 
 /// The mods' components, instantiated, and what a frame needs.
@@ -51,8 +54,9 @@ pub(crate) struct Runtime {
 type Ran<R> = wasmtime::Result<R>;
 
 impl Runtime {
-    /// The runtime of `set`, each handler given `fuel`.
-    pub(crate) fn new(set: ModSet, fuel: u64) -> wasmtime::Result<Runtime> {
+    /// The runtime of `set`, each handler given `settings.fuel`, its draws seeded
+    /// with `settings.seed`.
+    pub(crate) fn new(set: ModSet, settings: Settings) -> wasmtime::Result<Runtime> {
         let mut config = Config::new();
         config.consume_fuel(true);
         let engine = Engine::new(&config)?;
@@ -61,11 +65,12 @@ impl Runtime {
         let pres = (set.mods().iter())
             .map(|m| pre(&linker, m))
             .collect::<wasmtime::Result<Vec<_>>>()?;
-        let state = HostState::new(infos(&set), set.router().clone(), pres);
+        let mut state = HostState::new(infos(&set), set.router().clone(), pres);
+        state.dice = Dice::new(settings.seed);
         Ok(Runtime {
             store: Store::new(&engine, state),
             set,
-            fuel,
+            fuel: settings.fuel,
             linker,
             next_seen: 1,
         })
@@ -93,7 +98,9 @@ impl Runtime {
                 })?,
             });
         }
-        let state = HostState::new(infos(&set), set.router().clone(), pres);
+        let mut state = HostState::new(infos(&set), set.router().clone(), pres);
+        // The draws go on from where they were.
+        state.dice = self.store.data().dice.clone();
         self.store = Store::new(self.store.engine(), state);
         self.set = set;
         Ok(notes)

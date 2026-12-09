@@ -189,7 +189,8 @@
       "raise": "patina:bevy/mods#raise",
       "hear": "hear"
     },
-    "transactions": "patina:bevy/transactions"
+    "transactions": "patina:bevy/transactions",
+    "random": "patina:bevy/random#draw"
   },
   "surface": {
     "version": 1,

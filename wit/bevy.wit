@@ -142,6 +142,14 @@ interface mods {
     raise: func(event: u64, handle: u64, payload: list<u8>);
 }
 
+/// The plugin's seeded draws, which `random(in: 1..6)` takes its numbers from. The
+/// module calls it; scripts never do.
+interface random {
+    /// A whole number from `low` to `high`, both in, for the call at `site` (a hash
+    /// of its place in the mod's code) about the entity `subject`.
+    draw: func(site: u64, subject: u64, low: s64, high: s64) -> s64;
+}
+
 /// Every run is a transaction, and a call that can fail is one inside it: what a
 /// transaction undone changed of the scripts' state the plugin puts back. The
 /// module calls these; scripts never do.
@@ -169,6 +177,7 @@ world script {
     import tasks;
     import mods;
     import transactions;
+    import random;
     export run: func(entry: string, handle: u64) -> s64;
     export resume: func(handle: u64, now: s64);
     export fire: func(event: string, handle: u64, payload: list<u8>);

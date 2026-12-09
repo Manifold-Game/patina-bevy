@@ -114,6 +114,7 @@ Inside a script:
 | `time.delta`, `time.elapsed` | the last frame's length, and time since start |
 | `keys.pressed(key: .space)`, `keys.just_pressed(key: .key_w)` | the keyboard |
 | `print("…")`, `log.info("…")`, `log.warn("…")` | Bevy's log, under the target `patina`, and a `ScriptLog` message |
+| `random(in: 1..6)`, `random(in: 0m..2m)`, `random(from: list)` | a seeded draw: a whole number (both ends in), a quantity, or an item |
 
 Distances, angles and times are typed quantities, so their units are checked:
 
@@ -625,6 +626,12 @@ Design decisions in this host, with their reasons.
   spatial index, which a game of a few thousand scripted entities doesn't need, and
   which would be a second copy of the world's places to keep in step. A game that
   needs one answers `near` from its own.
+- **Draws are seeded, the same seed by default.** `random(…)` draws from the seed
+  `PatinaPlugin::with_seed` gives (0 unless set), mixed with how many draws came
+  before, the call's place in the code and its entity. A game runs the same each
+  time until it seeds from the clock, which keeps a playtest repeatable. A failed run
+  keeps its draws drawn: undoing it doesn't rewind the numbers, which would make the
+  run after it see the same ones.
 - **Script logs are also messages.** `ScriptLog` carries each line with its mod and
   entity, so a game can show a console and a test can read a transcript.
 

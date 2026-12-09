@@ -1,7 +1,7 @@
 //! The host's side of the module's own imports (`guest` in host.json): each mod's
 //! script states on the entities' [`Scripts`], when its paused calls are due and
-//! what they listen for, calls and events between mods, and transactions. Scripts
-//! never call these; the modules do.
+//! what they listen for, calls and events between mods, transactions, and the
+//! seeded draws. Scripts never call these; the modules do.
 
 use bevy::prelude::{Entity, Transform, World};
 use wasmtime::component::{Linker, LinkerInstance};
@@ -30,6 +30,12 @@ pub(crate) fn add_to_linker(linker: &mut Linker<HostState>) -> Result<()> {
     task_fns(&mut linker.instance("patina:bevy/tasks@0.1.0")?)?;
     mod_fns(&mut linker.instance("patina:bevy/mods@0.1.0")?)?;
     transaction_fns(&mut linker.instance("patina:bevy/transactions@0.1.0")?)?;
+    linker.instance("patina:bevy/random@0.1.0")?.func_wrap(
+        "draw",
+        |mut s: Cx<'_>, (site, subject, low, high): (u64, u64, i64, i64)| {
+            Ok((s.data_mut().dice.draw(site, subject, low, high),))
+        },
+    )?;
     Ok(())
 }
 

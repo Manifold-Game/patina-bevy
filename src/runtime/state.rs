@@ -13,6 +13,7 @@ use wasmtime::AsContextMut;
 use wasmtime::component::{Instance, InstancePre, TypedFunc};
 
 use crate::Scripts;
+use crate::runtime::dice::Dice;
 
 /// How many calls may be in progress one inside another: a chain of calls between
 /// mods and onto other entities' scripts. Each depth runs on an instance of its own,
@@ -256,6 +257,8 @@ pub(crate) struct HostState {
     /// Each mod's component, ready to instantiate; none for a mod that only offers
     /// an interface.
     pres: Vec<Option<InstancePre<HostState>>>,
+    /// The seeded draws `random(…)` takes its numbers from.
+    pub(crate) dice: Dice,
 }
 
 impl HostState {
