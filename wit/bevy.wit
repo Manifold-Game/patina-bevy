@@ -101,6 +101,9 @@ interface instances {
     /// Every entity that runs the script `unit`, in the order entities run in:
     /// `world.all(Unit)`.
     all: func(unit: string) -> list<u64>;
+    /// Those of `all` whose translation is within `within` metres of `(x, y, z)`,
+    /// nearest first: `world.all(Unit, within: 5m, of: v)`.
+    near: func(unit: string, x: f64, y: f64, z: f64, within: f64) -> list<u64>;
 }
 
 /// When a mod's paused calls on an entity are next due, and the answers between
@@ -132,6 +135,9 @@ interface mods {
     /// What offers the trait `find` names: on the entity `on`, or on every entity
     /// when none. Each row is the entity and the offering unit.
     things: func(find: u64, on: option<u64>) -> list<tuple<u64, u64>>;
+    /// What offers the trait `find` names on the entities within `within` metres of
+    /// `(x, y, z)`, nearest first, its rows as `things`'.
+    near: func(find: u64, x: f64, y: f64, z: f64, within: f64) -> list<tuple<u64, u64>>;
     /// An event other mods may hear, raised about the entity `handle`.
     raise: func(event: u64, handle: u64, payload: list<u8>);
 }

@@ -58,36 +58,3 @@ fn the_readmes_other_entity_example_compiles() {
     let compiled = compile(&[("turret.pta", example.as_str())]).unwrap_or_else(|e| panic!("{e}"));
     assert!(compiled.script("Turret").is_some() && compiled.script("Health").is_some());
 }
-
-/// Finds every `Health` within 5 m: a generic host knows no entity's place (P0989).
-const NEAR: &str = r#"
-script Health {
-    pub var hp = 10
-
-    pub fn heal() {
-        hp += 1
-    }
-}
-
-script Healer {
-    on update {
-        for e in world.all(Health, within: 5m, of: entity.translation) {
-            if let h = e.Health? {
-                h.heal()
-            }
-        }
-    }
-}
-"#;
-
-#[test]
-fn a_query_by_distance_is_refused_with_its_reason() {
-    let e = compile(&[("near.pta", NEAR)]).expect_err("refused");
-    // The checker refuses it where it is written, before the link would.
-    assert_eq!(e.errors.len(), 1, "{e}");
-    assert!(
-        e.errors[0].starts_with("game: scripts/near.pta:12:18 P0989 ")
-            && e.errors[0].contains("by distance"),
-        "{e}"
-    );
-}

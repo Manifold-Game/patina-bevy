@@ -166,7 +166,8 @@
       "gone": true
     },
     "find": {
-      "all": "patina:bevy/instances#all"
+      "all": "patina:bevy/instances#all",
+      "near": "patina:bevy/instances#near"
     },
     "tasks": {
       "resume": "resume",
@@ -184,6 +185,7 @@
       "serve": "serve",
       "loaded": "patina:bevy/mods#loaded",
       "things": "patina:bevy/mods#things",
+      "near": "patina:bevy/mods#near",
       "raise": "patina:bevy/mods#raise",
       "hear": "hear"
     },

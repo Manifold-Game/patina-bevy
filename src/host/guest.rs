@@ -3,7 +3,7 @@
 //! what they listen for, calls and events between mods, and transactions. Scripts
 //! never call these; the modules do.
 
-use bevy::prelude::{Entity, World};
+use bevy::prelude::{Entity, Transform, World};
 use wasmtime::component::{Linker, LinkerInstance};
 use wasmtime::{Error, Result, StoreContextMut};
 
@@ -102,7 +102,38 @@ fn instance_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
             .map(Entity::to_bits)
             .collect::<Vec<u64>>(),))
     })?;
+    i.func_wrap(
+        "near",
+        |mut s: Cx<'_>, (unit, x, y, z, within): (String, f64, f64, f64, f64)| {
+            let Some((owner, unit, _)) = owner(&s, &unit)? else {
+                return Ok((Vec::new(),));
+            };
+            let world = s.data_mut().world();
+            let all = carriers(world, |scripts| scripts.get(&owner, &unit).is_some());
+            let near = nearest(world, all, [x, y, z], within);
+            Ok((near.into_iter().map(Entity::to_bits).collect::<Vec<u64>>(),))
+        },
+    )?;
     Ok(())
+}
+
+/// Each of `found` whose translation is within `within` metres of `at`, nearest
+/// first; those as near keep their order in `found`. An entity with no `Transform`
+/// has no place, and is never near.
+///
+/// The place is the entity's `Transform`, as a script reads it
+/// (`entity.translation`): a child's is its offset from its parent.
+fn nearest(world: &World, found: Vec<Entity>, at: [f64; 3], within: f64) -> Vec<Entity> {
+    let mut near: Vec<(f64, usize, Entity)> = (found.into_iter().enumerate())
+        .filter_map(|(i, e)| {
+            let t = world.get::<Transform>(e)?.translation;
+            let d = [t.x as f64 - at[0], t.y as f64 - at[1], t.z as f64 - at[2]];
+            let squared = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            (squared <= within * within).then_some((squared, i, e))
+        })
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    near.into_iter().map(|(_, _, e)| e).collect()
 }
 
 /// The entities that carry [`Scripts`] for which `keep` holds, in the order the
@@ -154,14 +185,15 @@ fn task_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
     Ok(())
 }
 
-/// Calls between mods, routed by the router, what offers a trait, which mods are
-/// loaded, and the events other mods hear.
+/// Calls between mods, routed by the router, what offers a trait (on every entity,
+/// or near a place), which mods are loaded, and the events other mods hear.
 fn mod_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
     i.func_wrap("call", call)?;
     i.func_wrap("loaded", |s: Cx<'_>, (name,): (String,)| {
         Ok((s.data().router.loaded(&name),))
     })?;
     i.func_wrap("things", things)?;
+    i.func_wrap("near", things_near)?;
     i.func_wrap(
         "raise",
         |mut s: Cx<'_>, (event, handle, payload): (u64, u64, Vec<u8>)| {
@@ -201,14 +233,33 @@ fn call(
 /// `on` or on every entity, as its entity and its offer. Entities in the order
 /// they run in; on each, the offering scripts in the order their mods load.
 fn things(mut s: Cx<'_>, (find, on): (u64, Option<u64>)) -> Result<(Vec<(u64, u64)>,)> {
+    let entities = match on {
+        Some(bits) => entity(bits).into_iter().collect(),
+        None => carriers(s.data_mut().world(), |_| true),
+    };
+    Ok((offered(&mut s, find, entities),))
+}
+
+/// `mods.near`: [`things`] on every entity within `within` metres of the place
+/// `(x, y, z)` ([`nearest`]): the nearest entity's first.
+fn things_near(
+    mut s: Cx<'_>,
+    (find, x, y, z, within): (u64, f64, f64, f64, f64),
+) -> Result<(Vec<(u64, u64)>,)> {
+    let world = s.data_mut().world();
+    let all = carriers(world, |_| true);
+    let near = nearest(world, all, [x, y, z], within);
+    Ok((offered(&mut s, find, near),))
+}
+
+/// Each script on `entities` that offers the trait `find` names, as its entity and
+/// its offer: the entities in their order, on each the offering scripts in the
+/// order their mods load.
+fn offered(s: &mut Cx<'_>, find: u64, entities: Vec<Entity>) -> Vec<(u64, u64)> {
     let h = s.data_mut();
     let mods = h.mods.clone();
     let offers = h.router.offers(find);
     let world = h.world();
-    let entities = match on {
-        Some(bits) => entity(bits).into_iter().collect(),
-        None => carriers(world, |_| true),
-    };
     let mut rows = Vec::new();
     for e in entities {
         let Some(scripts) = world.get::<Scripts>(e) else {
@@ -226,7 +277,7 @@ fn things(mut s: Cx<'_>, (find, on): (u64, Option<u64>)) -> Result<(Vec<(u64, u6
             }
         }
     }
-    Ok((rows,))
+    rows
 }
 
 /// Every run is a transaction, and each call within it that can fail is one

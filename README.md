@@ -208,7 +208,10 @@ script Turret {
 - The function runs on that entity: `entity` inside it is the entity it is called
   on, and what it changes is kept on that entity's `Scripts`.
 - `world.all(Health)` is every entity running `Health`, in the order entities run
-  in. A search by distance (`within:`) is refused: the plugin keeps no place index.
+  in. `world.all(Health, within: 5m, of: v)` is those whose translation is within
+  5 m of `v`, nearest first (as near: in that order). The translation is the
+  entity's `Transform`, as `entity.translation` reads it; an entity without one is
+  never near.
 - A var can keep a handle (`var target: Entity? = none`). Once its entity is
   despawned, `target.Health?` is `none`.
 - If the entity goes after the check, in the same run (the function despawned it),
@@ -452,7 +455,9 @@ stays. A run that faults undoes all of its work, in every mod.
 **Traits.** `world.all(Glows)` finds every script that offers the trait `Glows`, of
 every loaded mod: entity by entity in the order entities run in, and on each entity
 in the order the mods load. A call through a trait reaches the mod that offers it,
-even one that doesn't depend on the caller's mod. A mod of only an `interface.pta` (a
+even one that doesn't depend on the caller's mod. `world.all(Glows, within: 5m, of: v)`
+finds those on the entities within 5 m of `v`, the nearest entity's first. A mod of
+only an `interface.pta` (a
 contract of shared traits and types) offers its traits for other mods to implement
 and find.
 
@@ -545,8 +550,6 @@ The core carries these WIT types:
 - **Unloading a mod.** A running mod can be swapped or added, not taken away.
 - **Hits.** There is no physics in the plugin, so no handle comes from a hit or a
   ray: add one as a host member returning an `Entity`, and the rest works.
-- **Searching by distance.** `world.all(Health, within: 5m, of: v)` is refused. Find
-  them all and measure each.
 - **Components and resources beyond those above.** Each one is a host member to
   add (see the previous section).
 - **Carrying a struct field by field.** A var whose struct changed, or whose enum
@@ -617,6 +620,11 @@ Design decisions in this host, with their reasons.
   reader, so each is a dependency of the mod's asset; with `file_watcher` on, Bevy
   reloads the asset when one changes and the plugin swaps it in. It is a feature
   (`watch`), since it turns on Bevy's multi-threaded task pools and `notify`.
+- **A search by distance measures every carrier.** `near` walks the entities that
+  run the script (or every carrier, for a trait) and measures each translation: no
+  spatial index, which a game of a few thousand scripted entities doesn't need, and
+  which would be a second copy of the world's places to keep in step. A game that
+  needs one answers `near` from its own.
 - **Script logs are also messages.** `ScriptLog` carries each line with its mod and
   entity, so a game can show a console and a test can read a transcript.
 
