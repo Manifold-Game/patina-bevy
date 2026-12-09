@@ -10,8 +10,9 @@ behaviour in a language that reloads without a Rust rebuild.
 
 **A starting point.** This host is a starter: about three thousand lines that show
 hosting Patina in an engine is easy. It covers `Transform`, time, the keyboard,
-spawning, waits, signals from the game, several mods loaded as assets, and swapping a
-running mod's code when its files are saved. Full Bevy support (more components and
+spawning, finding scripts (near a place too), waits, seeded random numbers, signals
+from the game, several mods loaded as assets, swapping a running mod's code when its
+files are saved, and unloading one. Full Bevy support (more components and
 resources, physics hits) is for the community to grow from here. Each new member is four small edits
 ([below](#giving-scripts-a-new-host-member)), and
 [writing a host](https://github.com/Manifold-Game/patina-lang/blob/2e2848c6250ee9704ad65876e63ca63c581d73cb/docs/hosts.md) explains the model underneath.
@@ -553,17 +554,25 @@ The core carries these WIT types:
 
 ## What isn't supported yet
 
-- **Waiting for a change.** A script can wait for a time, a condition, `signal`, an
-  event of a script on any entity (`wait d.Door.opened`, which ends with `none` when
-  that entity goes), and an event of another mod's script it needs (`wait
-  belt.carried`), but not for a var's change.
-- **Conserved amounts.** The host keeps no ledger, so a `stock` is refused.
+Each of these is left out on purpose, for the reason given; the checker refuses
+what a script writes of the first two where it writes it.
+
+- **Conserved amounts.** A `stock` is refused (P0983): the plugin names no
+  `guest.ledger`. A ledger keeps amounts outside any run, undoes them with a failed
+  run and moves them when a swap renames their var. On Bevy it needs a home that
+  outlives entities and a rule for a despawned entity's amounts, which is a game's
+  economy to decide, not this starter's. The core's hosts show the mechanism
+  ([the ledger](https://github.com/Manifold-Game/patina-lang/blob/2e2848c6250ee9704ad65876e63ca63c581d73cb/docs/hosts.md#conserved-amounts-the-ledger)).
+- **Saved games, and upgrades.** The scripts' state lives on `Scripts` while the
+  game runs, and a swap carries it into new code; a game can't save it yet. A
+  script's state keeps the entities its vars hold as their `Entity` bits, and a
+  loaded scene gives every entity new ones, so loading needs the handles inside a
+  state remapped, which the core gives a host no way to do. So `upgrade(old)`, which
+  runs when a saved game meets a newer release, is refused too (P0986).
 - **Hits.** There is no physics in the plugin, so no handle comes from a hit or a
   ray: add one as a host member returning an `Entity`, and the rest works.
 - **Components and resources beyond those above.** Each one is a host member to
   add (see the previous section).
-- **Carrying a struct field by field.** A var whose struct changed, or whose enum
-  gained a case, starts again rather than keeping the fields that stayed.
 
 ## Calls made
 
