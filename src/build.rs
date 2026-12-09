@@ -76,6 +76,9 @@ pub struct ScriptInfo {
     pub on_spawn: Option<String>,
     /// The entry that runs its `on update`, when it has one.
     pub on_update: Option<String>,
+    /// It is a `pub script`: the mods that use its mod name it as their own, to find
+    /// it on entities (`world.all(Door)`), check for it (`with Door`) and call it.
+    pub public: bool,
 }
 
 /// One mod, built: its source, its component, its scripts, and what it offers
@@ -604,6 +607,7 @@ fn info(u: &UnitSig) -> ScriptInfo {
         name: u.name.clone(),
         on_spawn: runs("spawn"),
         on_update: runs("update"),
+        public: u.public,
     }
 }
 

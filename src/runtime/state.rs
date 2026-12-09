@@ -59,15 +59,34 @@ impl Exports {
 pub(crate) struct ModInfo {
     /// Its id.
     pub(crate) name: String,
-    /// Each script it has, with the value a thing of it carries when it offers a
-    /// trait (`patina_link::generic::calls::offer_id`): what `things` finds it by.
-    pub(crate) scripts: Vec<(String, u64)>,
+    /// Each script it has.
+    pub(crate) scripts: Vec<ModScript>,
+    /// The loaded mods it uses, by index, in the order they load: whose `pub`
+    /// scripts its code names as its own.
+    pub(crate) uses: Vec<usize>,
+}
+
+/// One script of a loaded mod, as the host calls find it.
+#[derive(Clone, Debug)]
+pub(crate) struct ModScript {
+    /// Its name in its mod (`Door`).
+    pub(crate) name: String,
+    /// The value a thing of it carries when it offers a trait
+    /// (`patina_link::generic::calls::offer_id`): what `things` finds it by.
+    pub(crate) offer: u64,
+    /// It is a `pub script`, which the mods that use its mod may name.
+    pub(crate) public: bool,
 }
 
 impl ModInfo {
     /// Whether the mod has a script named `name`.
     pub(crate) fn has(&self, name: &str) -> bool {
-        self.scripts.iter().any(|(s, _)| s == name)
+        self.scripts.iter().any(|s| s.name == name)
+    }
+
+    /// Whether the mod has a `pub script` named `name`.
+    fn offers(&self, name: &str) -> bool {
+        self.scripts.iter().any(|s| s.public && s.name == name)
     }
 }
 
@@ -299,6 +318,29 @@ impl HostState {
     /// The mod whose run is innermost.
     pub(crate) fn calling_mod(&self) -> Option<&ModInfo> {
         self.calling().and_then(|(m, _)| self.mods.get(m))
+    }
+
+    /// The script `unit` names in the code of mod `m`, as its mod's index and its
+    /// name there; none when no mod `m` reaches has it. The module names a script as
+    /// the code does:
+    ///
+    /// - by its name alone (`Belt`): `m`'s own script of that name, else the `pub
+    ///   script` of the mod `m` uses that has one (the checker refuses a name two of
+    ///   them have; the first in load order answers);
+    /// - by a mod `m` uses and its name (`belts.Belt`): that mod's `pub script`.
+    pub(crate) fn owner_of<'u>(&self, m: usize, unit: &'u str) -> Option<(usize, &'u str)> {
+        let own = self.mods.get(m)?;
+        let offered = |d: usize, name: &str| self.mods.get(d).is_some_and(|d| d.offers(name));
+        match unit.split_once('.') {
+            Some((module, name)) if module == own.name => own.has(name).then_some((m, name)),
+            Some((module, name)) => (own.uses.iter().copied())
+                .find(|&d| self.mods[d].name == module && offered(d, name))
+                .map(|d| (d, name)),
+            None if own.has(unit) => Some((m, unit)),
+            None => (own.uses.iter().copied())
+                .find(|&d| offered(d, unit))
+                .map(|d| (d, unit)),
+        }
     }
 }
 

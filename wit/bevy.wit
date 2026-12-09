@@ -87,15 +87,19 @@ interface log {
 
 /// Each script's state, which the plugin keeps on its entity's `Scripts` (see
 /// `guest.instances` in host.json). Scripts never call these: the module does. A
-/// `unit` is a script of the calling mod, by its name: each mod's module reads and
-/// writes its own scripts' states, and reaches another mod's through `mods.call`.
+/// `unit` is a script as the calling mod's code names it: one of its own by its
+/// name (`Door`), or a `pub script` of a mod it uses, by its name or by that mod's
+/// (`belts.Belt`). Each mod's module reads and writes its own scripts' states, and
+/// reaches another mod's through `mods.call`.
 interface instances {
     /// The state of the calling mod's script `unit` on the entity, or none when the
-    /// entity doesn't run it.
+    /// entity doesn't run it. Another mod's script gives no bytes: some when the
+    /// entity runs it (`with Belt`), else none.
     load: func(unit: string, handle: u64) -> option<list<u8>>;
+    /// Keep the state of the calling mod's script `unit` on the entity.
     save: func(unit: string, handle: u64, state: list<u8>);
-    /// Every entity that runs the calling mod's script `unit`, in the order
-    /// entities run in: `world.all(Unit)`.
+    /// Every entity that runs the script `unit`, in the order entities run in:
+    /// `world.all(Unit)`.
     all: func(unit: string) -> list<u64>;
 }
 

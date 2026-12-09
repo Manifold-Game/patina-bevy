@@ -33,18 +33,41 @@ pub(crate) fn add_to_linker(linker: &mut Linker<HostState>) -> Result<()> {
     Ok(())
 }
 
+/// The script `unit` the calling mod's module names ([`HostState::owner_of`]): its
+/// mod's name, its own name, and whether it is the calling mod's. None when neither
+/// that mod nor a mod it uses has it.
+fn owner(s: &Cx<'_>, unit: &str) -> Result<Option<(String, String, bool)>> {
+    let h = s.data();
+    let (m, _) = h
+        .calling()
+        .ok_or_else(|| Error::msg("a host call outside a run"))?;
+    Ok(h.owner_of(m, unit)
+        .map(|(o, name)| (h.mods[o].name.clone(), name.to_string(), o == m)))
+}
+
 /// Each script's state, kept on its entity's [`Scripts`] under its mod and name:
 /// the module asks for it when a run reaches the entity and hands it back when the
-/// run changed it; `all` lists the entities that run a script of the mod's, for
+/// run changed it; `all` lists the entities that run a script, for
 /// `world.all(Health)`.
+///
+/// A module names its own mod's scripts and, to find and check them
+/// (`world.all(Door)`, `if let d: Entity with Door = e`), the `pub` scripts of the
+/// mods it uses, as its code names them ([`HostState::owner_of`]). Another mod's script is
+/// told only as there or not: its state is its own mod's, which the module reaches
+/// through `mods.call`, never by its bytes.
 fn instance_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
     i.func_wrap("load", |mut s: Cx<'_>, (unit, e): (String, u64)| {
-        let module = calling(&s)?;
+        let Some((owner, unit, own)) = owner(&s, &unit)? else {
+            return Ok((None,));
+        };
         let world = s.data_mut().world();
         let state = entity(e)
             .and_then(|e| world.get::<Scripts>(e))
-            .and_then(|scripts| scripts.get(&module, &unit))
-            .map(|script| script.state.clone());
+            .and_then(|scripts| scripts.get(&owner, &unit))
+            .map(|script| match own {
+                true => script.state.clone(),
+                false => Vec::new(),
+            });
         Ok((state,))
     })?;
     i.func_wrap(
@@ -69,9 +92,11 @@ fn instance_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
         },
     )?;
     i.func_wrap("all", |mut s: Cx<'_>, (unit,): (String,)| {
-        let module = calling(&s)?;
+        let Some((owner, unit, _)) = owner(&s, &unit)? else {
+            return Ok((Vec::new(),));
+        };
         let world = s.data_mut().world();
-        let handles = carriers(world, |scripts| scripts.get(&module, &unit).is_some());
+        let handles = carriers(world, |scripts| scripts.get(&owner, &unit).is_some());
         Ok((handles
             .into_iter()
             .map(Entity::to_bits)
@@ -194,8 +219,8 @@ fn things(mut s: Cx<'_>, (find, on): (u64, Option<u64>)) -> Result<(Vec<(u64, u6
                 continue;
             };
             let carried = (info.scripts.iter())
-                .filter(|(_, o)| *o == offer)
-                .any(|(unit, _)| scripts.get(&info.name, unit).is_some());
+                .filter(|s| s.offer == offer)
+                .any(|s| scripts.get(&info.name, &s.name).is_some());
             if carried {
                 rows.push((e.to_bits(), offer));
             }

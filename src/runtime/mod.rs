@@ -33,7 +33,7 @@ use crate::build::{BuildError, BuiltMod, ModSet, Note};
 use crate::host::guest::{carriers, entity};
 use crate::scripts::Gone;
 use crate::{PatinaMod, Scripts};
-use state::{Exports, HostState, ModInfo, Sent, instance};
+use state::{Exports, HostState, ModInfo, ModScript, Sent, instance};
 
 /// The mods' components, instantiated, and what a frame needs.
 #[derive(bevy::prelude::Resource)]
@@ -442,13 +442,23 @@ impl Runtime {
     }
 }
 
-/// What the store knows of each of `set`'s mods: its name, and each script with the
-/// value a thing of it carries when it offers a trait.
+/// What the store knows of each of `set`'s mods: its name, each script with the
+/// value a thing of it carries when it offers a trait and whether it is `pub`, and
+/// the mods it uses.
 fn infos(set: &ModSet) -> Arc<Vec<ModInfo>> {
-    let infos = set.mods().iter().map(|m| ModInfo {
+    let mods = set.mods();
+    let infos = mods.iter().map(|m| ModInfo {
         name: m.name().to_string(),
         scripts: (m.scripts().iter())
-            .map(|s| (s.name.clone(), offer_id(m.name(), &s.name)))
+            .map(|s| ModScript {
+                name: s.name.clone(),
+                offer: offer_id(m.name(), &s.name),
+                public: s.public,
+            })
+            .collect(),
+        uses: (mods.iter().enumerate())
+            .filter(|(_, d)| m.manifest().deps.iter().any(|dep| dep.name == d.name()))
+            .map(|(i, _)| i)
             .collect(),
     });
     Arc::new(infos.collect())
