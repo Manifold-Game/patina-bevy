@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use bevy::prelude::{Entity, World};
 use patina_link::generic::calls::Router;
+use patina_link::generic::sites::SiteTable;
 use wasmtime::AsContextMut;
 use wasmtime::component::{Instance, InstancePre, TypedFunc};
 
@@ -65,6 +66,8 @@ pub(crate) struct ModInfo {
     /// The loaded mods it uses, by index, in the order they load: whose `pub`
     /// scripts its code names as its own.
     pub(crate) uses: Vec<usize>,
+    /// Its component's site table: where in its scripts a fault it says is.
+    pub(crate) sites: SiteTable,
 }
 
 /// One script of a loaded mod, as the host calls find it.
@@ -259,6 +262,9 @@ pub(crate) struct HostState {
     pres: Vec<Option<InstancePre<HostState>>>,
     /// The seeded draws `random(…)` takes its numbers from.
     pub(crate) dice: Dice,
+    /// What the innermost run that faulted said, placed in its scripts
+    /// (`scripts/bank.pta:9: why`): taken when its trap ends the outermost run.
+    pub(crate) fault: Option<String>,
 }
 
 impl HostState {

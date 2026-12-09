@@ -335,3 +335,45 @@ fn a_call_that_waits_through_a_handle_pauses_its_caller() {
     );
     assert_eq!(app.world_mut().run_script(asker, "Asker.report"), Ok(3));
 }
+
+/// Hits a `Health` through a handle, harder than an `int` holds.
+const OVERFLOW: &str = r#"
+script Striker {
+    fn strike() -> int {
+        for e in world.all(Health) {
+            if let h = e.Health? {
+                return h.hit(by: -9223372036854775807)
+            }
+        }
+        return 0
+    }
+}
+"#;
+
+#[test]
+fn a_fault_says_where_it_happened_and_why() {
+    let set = compile(&[("health.pta", HEALTH), ("striker.pta", OVERFLOW)])
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PatinaPlugin::new(set)))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )));
+    let striker = app
+        .world_mut()
+        .spawn((Transform::default(), Scripts::new(["Striker"])))
+        .id();
+    app.world_mut()
+        .spawn((Transform::default(), Scripts::new(["Health"])));
+    app.update();
+    // The fault is in `Health.hit`, on the other entity, a call into the striker's
+    // run: the line and the values come from the code that faulted.
+    let why = app.world_mut().run_script(striker, "Striker.strike");
+    assert_eq!(
+        why,
+        Err(format!(
+            "`Striker.strike` on {striker} failed: scripts/health.pta:7: `-` overflowed: \
+             the result doesn't fit in an int"
+        ))
+    );
+}

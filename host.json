@@ -190,7 +190,8 @@
       "hear": "hear"
     },
     "transactions": "patina:bevy/transactions",
-    "random": "patina:bevy/random#draw"
+    "random": "patina:bevy/random#draw",
+    "fault": "patina:bevy/faults#fault"
   },
   "surface": {
     "version": 1,

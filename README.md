@@ -335,7 +335,10 @@ mod runs on.
 ### When a script fails
 
 A handler can fault: an overflow, a failed call nobody handled, or its work budget
-spent. When that happens, the plugin logs a warning and stops the handler. Every
+spent. When that happens, the plugin logs a warning and stops the handler. The
+warning says where and why, in the script that faulted, even one another script
+called (`scripts/health.pta:7: `-` overflowed: the result doesn't fit in an int`); a
+handler that spent its budget says only that. Every
 script's vars stay as they were before the run: the entity's own, those of other
 entities' scripts it called, and those of the other mods' scripts it called. What it
 raised is never heard. The other scripts carry on.
@@ -632,6 +635,11 @@ Design decisions in this host, with their reasons.
   time until it seeds from the clock, which keeps a playtest repeatable. A failed run
   keeps its draws drawn: undoing it doesn't rewind the numbers, which would make the
   run after it see the same ones.
+- **A fault is told by what the module said.** The module names the fault's site
+  and reason (`guest.fault`) just before it traps; the plugin places the site in the
+  faulting mod's scripts (its component's site table) and reports that alone, not
+  the trap under it, whose wasm frames say how the module stopped rather than what
+  the script did. A shipped build without its debug section says the reason alone.
 - **Script logs are also messages.** `ScriptLog` carries each line with its mod and
   entity, so a game can show a console and a test can read a transcript.
 

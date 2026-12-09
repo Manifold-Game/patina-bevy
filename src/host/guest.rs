@@ -1,7 +1,8 @@
 //! The host's side of the module's own imports (`guest` in host.json): each mod's
 //! script states on the entities' [`Scripts`], when its paused calls are due and
-//! what they listen for, calls and events between mods, transactions, and the
-//! seeded draws. Scripts never call these; the modules do.
+//! what they listen for, calls and events between mods, transactions, the seeded
+//! draws, and what a run that faults says. Scripts never call these; the modules
+//! do.
 
 use bevy::prelude::{Entity, Transform, World};
 use wasmtime::component::{Linker, LinkerInstance};
@@ -30,6 +31,18 @@ pub(crate) fn add_to_linker(linker: &mut Linker<HostState>) -> Result<()> {
     task_fns(&mut linker.instance("patina:bevy/tasks@0.1.0")?)?;
     mod_fns(&mut linker.instance("patina:bevy/mods@0.1.0")?)?;
     transaction_fns(&mut linker.instance("patina:bevy/transactions@0.1.0")?)?;
+    linker.instance("patina:bevy/faults@0.1.0")?.func_wrap(
+        "fault",
+        |mut s: Cx<'_>, (site, why): (Option<u32>, String)| {
+            let h = s.data_mut();
+            let said = match h.calling_mod() {
+                Some(m) => m.sites.say(site, &why),
+                None => why,
+            };
+            h.fault = Some(said);
+            Ok(())
+        },
+    )?;
     linker.instance("patina:bevy/random@0.1.0")?.func_wrap(
         "draw",
         |mut s: Cx<'_>, (site, subject, low, high): (u64, u64, i64, i64)| {

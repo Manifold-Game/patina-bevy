@@ -27,6 +27,7 @@ use std::sync::Arc;
 use bevy::log::warn;
 use bevy::prelude::{Entity, World};
 use bevy::time::Time;
+use patina_link::generic::sites::SiteTable;
 use wasmtime::component::{Component as WasmComponent, InstancePre, Linker};
 use wasmtime::{Config, Engine, Store};
 
@@ -331,7 +332,8 @@ impl Runtime {
 
     /// `f`, as a run of mod `m` about `entity`, its fuel the handler's share. A run
     /// that traps keeps nothing: its transactions undone, what it sent dropped, and
-    /// the store made afresh.
+    /// the store made afresh; its error says where and why it faulted, when the
+    /// module said so.
     fn one_run<R>(
         &mut self,
         world: &mut World,
@@ -342,17 +344,21 @@ impl Runtime {
         let data = self.store.data_mut();
         data.lend(world);
         data.router.clear();
+        data.fault = None;
         let r = self.start(m, entity).and_then(|e| f(&mut self.store, e));
         let data = self.store.data_mut();
         data.unlend();
         data.router.clear();
+        let fault = data.fault.take();
         if r.is_err() {
             data.journal.undo_all(world);
             data.outbox.truncate(sent);
             self.restart();
         }
         self.store.data_mut().journal.clear();
-        r
+        // What the module said is the fault, placed in its scripts; the trap under
+        // it (`unreachable`, and the wasm frames) is how the module stopped.
+        r.map_err(|e| fault.map_or(e, wasmtime::Error::msg))
     }
 
     /// The run of mod `m` about `entity` entered, with its fuel: the mod's first
@@ -450,8 +456,8 @@ impl Runtime {
 }
 
 /// What the store knows of each of `set`'s mods: its name, each script with the
-/// value a thing of it carries when it offers a trait and whether it is `pub`, and
-/// the mods it uses.
+/// value a thing of it carries when it offers a trait and whether it is `pub`, the
+/// mods it uses, and its component's site table.
 fn infos(set: &ModSet) -> Arc<Vec<ModInfo>> {
     let mods = set.mods();
     let infos = mods.iter().map(|m| ModInfo {
@@ -467,6 +473,7 @@ fn infos(set: &ModSet) -> Arc<Vec<ModInfo>> {
             .filter(|(_, d)| m.manifest().deps.iter().any(|dep| dep.name == d.name()))
             .map(|(i, _)| i)
             .collect(),
+        sites: m.component().map(SiteTable::of).unwrap_or_default(),
     });
     Arc::new(infos.collect())
 }

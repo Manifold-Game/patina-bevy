@@ -142,6 +142,15 @@ interface mods {
     raise: func(event: u64, handle: u64, payload: list<u8>);
 }
 
+/// What a run that faults says just before it traps. The module calls it; scripts
+/// never do.
+interface faults {
+    /// The fault's site (a number the module's site table turns into its file and
+    /// line; none when the module knows none) and its reason, with the values it
+    /// names.
+    fault: func(site: option<u32>, why: string);
+}
+
 /// The plugin's seeded draws, which `random(in: 1..6)` takes its numbers from. The
 /// module calls it; scripts never do.
 interface random {
@@ -178,6 +187,7 @@ world script {
     import mods;
     import transactions;
     import random;
+    import faults;
     export run: func(entry: string, handle: u64) -> s64;
     export resume: func(handle: u64, now: s64);
     export fire: func(event: string, handle: u64, payload: list<u8>);
