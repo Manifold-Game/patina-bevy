@@ -242,7 +242,16 @@ fn call(
     (unit, function, handle, args): (u64, u64, u64, Vec<u8>),
 ) -> Result<(Answer,)> {
     let h = s.data_mut();
-    let target = h.router.route(unit, function).map_err(Error::msg)?;
+    let routed = h.router.route(unit, function, handle).map_err(Error::msg)?;
+    // A default of the calling mod's own trait: it runs it itself, so the host
+    // answers a failure of no bytes and enters nothing.
+    if routed.not_served {
+        return Ok((Err(Vec::new()),));
+    }
+    // A trait's default is served by the trait's mod, with the offering thing as its
+    // receiver ahead of the call's arguments.
+    let args = routed.args(&args);
+    let (unit, function, target) = (routed.unit, routed.function, routed.module);
     h.router.enter(target, handle).map_err(Error::msg)?;
     let depth = h.router.depth();
     let e = instance(&mut s, target, depth - 1)?;
