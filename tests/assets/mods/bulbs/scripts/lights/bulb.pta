@@ -1,0 +1,3 @@
+pub script Bulb: Named {
+    fn name() -> string => "bulb"
+}

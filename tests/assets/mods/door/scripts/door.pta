@@ -1,0 +1,11 @@
+script Door {
+    needs belt: Belt
+
+    on update {
+        let moved = belt.carry(2)
+        if mod lamps {
+            print("{world.all(Lamp).count} lamps")
+        }
+        print("moved {moved}")
+    }
+}

@@ -1,0 +1,7 @@
+script Panel {
+    on spawn {
+        for n in world.all(Named) {
+            print(n.name())
+        }
+    }
+}

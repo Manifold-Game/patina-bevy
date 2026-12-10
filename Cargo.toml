@@ -12,18 +12,29 @@ edition = "2024"
 publish = false
 
 [dependencies]
-patina-backend = { git = "https://github.com/Manifold-Game/patina-lang", rev = "42b33351bfe94e489ee998dde259bd4eb7ce55de" }
-patina-db = { git = "https://github.com/Manifold-Game/patina-lang", rev = "42b33351bfe94e489ee998dde259bd4eb7ce55de" }
-patina-host = { git = "https://github.com/Manifold-Game/patina-lang", rev = "42b33351bfe94e489ee998dde259bd4eb7ce55de" }
-patina-link = { git = "https://github.com/Manifold-Game/patina-lang", rev = "42b33351bfe94e489ee998dde259bd4eb7ce55de" }
-patina-sema = { git = "https://github.com/Manifold-Game/patina-lang", rev = "42b33351bfe94e489ee998dde259bd4eb7ce55de" }
-patina-syntax = { git = "https://github.com/Manifold-Game/patina-lang", rev = "42b33351bfe94e489ee998dde259bd4eb7ce55de" }
+patina-backend = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ff523a46abcb7c19d54459a568ae6fc4bed4a312" }
+patina-db = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ff523a46abcb7c19d54459a568ae6fc4bed4a312" }
+patina-host = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ff523a46abcb7c19d54459a568ae6fc4bed4a312" }
+patina-ir = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ff523a46abcb7c19d54459a568ae6fc4bed4a312" }
+patina-link = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ff523a46abcb7c19d54459a568ae6fc4bed4a312" }
+patina-sema = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ff523a46abcb7c19d54459a568ae6fc4bed4a312" }
+patina-syntax = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ff523a46abcb7c19d54459a568ae6fc4bed4a312" }
+patina-wasm = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ff523a46abcb7c19d54459a568ae6fc4bed4a312" }
 # Bevy, pinned. 0.20 needs Rust 1.97, which `rust-toolchain.toml` pins; the core's
-# crates build here with it. No default features: the plugin needs the ECS, transforms, time, input and
-# logging, never a renderer or a window. The windowed example turns those on for
-# itself.
-bevy = { version = "=0.20.1", default-features = false, features = ["std", "bevy_log", "keyboard"] }
+# crates build here with it. No default features: the plugin needs the ECS, transforms,
+# time, input, logging and assets (a mod is one), never a renderer or a window. The
+# windowed example turns those on for itself.
+bevy = { version = "=0.20.1", default-features = false, features = ["std", "bevy_log", "bevy_asset", "keyboard"] }
 wasmtime = { version = "48.0.6", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
+# A mod's manifest, `mod.toml`, and the versions it names.
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
+[dev-dependencies]
+# The core's generated programs of several mods and the model of what they print,
+# which the tests run on this host and compare (`tests/model.rs`).
+patina-fuzz = { git = "https://github.com/Manifold-Game/patina-lang", rev = "ff523a46abcb7c19d54459a568ae6fc4bed4a312" }
 
 [[example]]
 name = "spinning"
@@ -32,3 +43,6 @@ required-features = ["window"]
 [features]
 # The windowed example's: Bevy's default plugins, a window and a renderer.
 window = ["bevy/default"]
+# Bevy's file watching: a mod loaded as an asset is swapped in when one of its
+# files changes on disk.
+watch = ["bevy/file_watcher"]

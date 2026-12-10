@@ -3,86 +3,24 @@
 //!
 //! To give scripts a new member, add its function to the WIT, name it in
 //! `host.json`'s `types`, declare it in `bevy.pta`, and answer it here with one
-//! `func_wrap` (the README walks through one).
+//! `func_wrap` (the README walks through one). The module's own imports (script
+//! states, paused calls, calls between mods, transactions) are [`guest`]'s.
 
-use std::ptr::NonNull;
+pub(crate) mod guest;
 
 use bevy::input::ButtonInput;
 use bevy::input::keyboard::KeyCode;
 use bevy::math::{Quat, Vec3};
-use bevy::prelude::{Entity, Transform, World};
+use bevy::prelude::Transform;
 use bevy::time::Time;
 use wasmtime::Result;
 use wasmtime::StoreContextMut;
 use wasmtime::component::{ComponentType, Lift, Linker, LinkerInstance, Lower};
 
 use crate::Scripts;
-
-/// What a script's host calls reach: the world, while a run holds it, and each
-/// script state the run saved over, as it was.
-#[derive(Default)]
-pub(crate) struct HostState {
-    world: WorldAccess,
-    saved_over: Vec<Before>,
-}
-
-/// A script's state as it was before a run first saved over it: put back if the
-/// run fails, so a failed run leaves no script's vars changed, the running entity's
-/// or another's it called.
-pub(crate) struct Before {
-    entity: Entity,
-    unit: String,
-    state: Vec<u8>,
-}
-
-impl Before {
-    /// Put the state back, when the entity still runs the script.
-    pub(crate) fn restore(self, world: &mut World) {
-        if let Some(mut scripts) = world.get_mut::<Scripts>(self.entity)
-            && let Some(script) = scripts.get_mut(&self.unit)
-        {
-            script.state = self.state;
-        }
-    }
-}
-
-/// The world, for the length of one run: set by [`HostState::lend`] from the
-/// `&mut World` of the exclusive system that runs scripts, and cleared before that
-/// system goes on.
-#[derive(Default)]
-struct WorldAccess(Option<NonNull<World>>);
-
-// SAFETY: the pointer is set only while one call into the component runs, on the
-// thread of the system that holds the world exclusively, and is cleared before the
-// system touches the world again; no other thread ever reads it.
-unsafe impl Send for WorldAccess {}
-// SAFETY: as for `Send`: it is never read from two threads.
-unsafe impl Sync for WorldAccess {}
-
-impl HostState {
-    /// Run `f` with the world lent to the host calls it makes: its answer, and the
-    /// script states it saved over, as they were, newest last.
-    pub(crate) fn lend<R>(
-        store: &mut wasmtime::Store<HostState>,
-        world: &mut World,
-        f: impl FnOnce(&mut wasmtime::Store<HostState>) -> R,
-    ) -> (R, Vec<Before>) {
-        store.data_mut().world.0 = Some(NonNull::from(world));
-        let r = f(store);
-        let data = store.data_mut();
-        data.world.0 = None;
-        (r, std::mem::take(&mut data.saved_over))
-    }
-
-    /// The world a host call reads and writes.
-    fn world(&mut self) -> &mut World {
-        let mut world = self.world.0.expect("a host call outside a run");
-        // SAFETY: set by `lend` from a `&mut World` that nothing else uses until
-        // the call into the component returns, and this borrow ends with the host
-        // call that made it.
-        unsafe { world.as_mut() }
-    }
-}
+use crate::log::{LogLevel, ScriptLog};
+use crate::runtime::state::HostState;
+use guest::entity;
 
 /// `patina:bevy/types.vec3`.
 #[derive(ComponentType, Lift, Lower, Clone, Copy, Debug, Default)]
@@ -169,11 +107,6 @@ impl From<WitKey> for KeyCode {
 
 type Store<'a> = StoreContextMut<'a, HostState>;
 
-/// The entity a script names by its bits, when it is one.
-fn entity(bits: u64) -> Option<Entity> {
-    Entity::try_from_bits(bits)
-}
-
 /// The entity's `Transform`; the identity when it has none.
 fn transform(s: &mut Store<'_>, bits: u64) -> Transform {
     let world = s.data_mut().world();
@@ -198,9 +131,7 @@ pub(crate) fn add_to_linker(linker: &mut Linker<HostState>) -> Result<()> {
     transform_fns(&mut linker.instance("patina:bevy/transform@0.1.0")?)?;
     entity_fns(&mut linker.instance("patina:bevy/entities@0.1.0")?)?;
     resource_fns(linker)?;
-    instance_fns(&mut linker.instance("patina:bevy/instances@0.1.0")?)?;
-    task_fns(&mut linker.instance("patina:bevy/tasks@0.1.0")?)?;
-    Ok(())
+    guest::add_to_linker(linker)
 }
 
 fn transform_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
@@ -254,10 +185,18 @@ fn transform_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
 
 fn entity_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
     i.func_wrap("spawn", |mut s, (script, at): (String, WitVec3)| {
+        // A script names its own mod's scripts bare: `"Health"` is the spawning
+        // mod's `Health` when it has one.
+        let named = match s.data().calling_mod() {
+            Some(m) if !script.contains("::") && m.has(&script) => {
+                format!("{}::{script}", m.name)
+            }
+            _ => script,
+        };
         let world = s.data_mut().world();
         let mut e = world.spawn(Transform::from_translation(at.into()));
-        if !script.is_empty() {
-            e.insert(Scripts::new([script]));
+        if !named.is_empty() {
+            e.insert(Scripts::new([named]));
         }
         Ok((e.id().to_bits(),))
     })?;
@@ -297,79 +236,29 @@ fn resource_fns(linker: &mut Linker<HostState>) -> Result<()> {
         Ok((input.is_some_and(|i| i.just_pressed(k.into())),))
     })?;
     let mut log = linker.instance("patina:bevy/log@0.1.0")?;
-    log.func_wrap("info", |_, (msg,): (String,)| {
+    log.func_wrap("info", |mut s, (msg,): (String,)| {
         bevy::log::info!(target: "patina", "{msg}");
+        said(&mut s, LogLevel::Info, msg);
         Ok(())
     })?;
-    log.func_wrap("warn", |_, (msg,): (String,)| {
+    log.func_wrap("warn", |mut s, (msg,): (String,)| {
         bevy::log::warn!(target: "patina", "{msg}");
+        said(&mut s, LogLevel::Warn, msg);
         Ok(())
     })?;
     Ok(())
 }
 
-/// Each script's state, kept on its entity's [`Scripts`]: the module asks for it
-/// when a run reaches the entity (its own, or another it calls) and hands it back
-/// when the run changed it; `all` lists the entities that run a script, for
-/// `world.all(Health)`.
-fn instance_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
-    i.func_wrap("load", |mut s, (unit, e): (String, u64)| {
-        let world = s.data_mut().world();
-        let state = entity(e)
-            .and_then(|e| world.get::<Scripts>(e))
-            .and_then(|scripts| scripts.get(&unit))
-            .map(|script| script.state.clone());
-        Ok((state,))
-    })?;
-    i.func_wrap("save", |mut s, (unit, e, state): (String, u64, Vec<u8>)| {
-        let Some(e) = entity(e) else {
-            return Ok(());
-        };
-        // A script removed, or its entity despawned, keeps nothing.
-        let world = s.data_mut().world();
-        let Some(was) = world.get_mut::<Scripts>(e).and_then(|mut scripts| {
-            Some(std::mem::replace(&mut scripts.get_mut(&unit)?.state, state))
-        }) else {
-            return Ok(());
-        };
-        let saved_over = &mut s.data_mut().saved_over;
-        if !saved_over.iter().any(|b| b.entity == e && b.unit == unit) {
-            saved_over.push(Before {
-                entity: e,
-                unit,
-                state: was,
-            });
-        }
-        Ok(())
-    })?;
-    i.func_wrap("all", |mut s, (unit,): (String,)| {
-        let world = s.data_mut().world();
-        // In the order the scripts run in (the plugin's docs).
-        let mut found: Vec<(u64, Entity)> = world
-            .query::<(Entity, &Scripts)>()
-            .iter(world)
-            .filter(|(_, scripts)| scripts.contains(&unit))
-            .map(|(e, scripts)| (scripts.seen, e))
-            .collect();
-        found.sort();
-        let handles = found.into_iter().map(|(_, e)| e.to_bits());
-        Ok((handles.collect::<Vec<u64>>(),))
-    })?;
-    Ok(())
-}
-
-/// When an entity's paused calls are next due, kept on its [`Scripts`]: the module
-/// says so at the end of a run or a resume that changed it, and the plugin
-/// resumes the entity once `Time` reaches it.
-fn task_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
-    i.func_wrap("wake", |mut s, (e, at): (u64, i64)| {
-        let world = s.data_mut().world();
-        if let Some(e) = entity(e)
-            && let Some(mut scripts) = world.get_mut::<Scripts>(e)
-        {
-            scripts.wake = at;
-        }
-        Ok(())
-    })?;
-    Ok(())
+/// A line a script logged, for the game's systems ([`ScriptLog`]): from the mod and
+/// entity whose run is innermost.
+fn said(s: &mut Store<'_>, level: LogLevel, text: String) {
+    let h = s.data_mut();
+    let module = h.calling_mod().map(|m| m.name.clone()).unwrap_or_default();
+    let entity = h.calling().and_then(|(_, e)| entity(e));
+    h.world().write_message(ScriptLog {
+        level,
+        module,
+        entity,
+        text,
+    });
 }

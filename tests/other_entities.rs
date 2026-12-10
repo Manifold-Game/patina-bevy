@@ -2,11 +2,14 @@
 //! handle a query, a spawn or a var gives it; what it calls runs on that entity;
 //! and an entity that has gone, or doesn't run the script, is `none`, never a trap.
 
+mod support;
+
 use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use patina_bevy::{PatinaPlugin, Scripts, compile};
+use patina_bevy::{PatinaPlugin, PatinaWorld, Scripts};
+use support::compile;
 
 /// A target: `hit` lowers its `hp` and lifts its entity a metre; at no `hp` left it
 /// despawns its entity. `height` is a `pub var` others set, which it stands at.
@@ -202,5 +205,175 @@ fn a_call_on_a_target_gone_since_it_was_checked_runs_and_keeps_nothing() {
         at(&app, finisher).map(|v| v.y),
         Some(2.0),
         "the second hit didn't stop the run, and the finisher kept its vars"
+    );
+}
+
+/// A bell that tolls when called from another entity: it raises an event its own
+/// handler hears, starts a task of its own, and answers a call that waits.
+const BELL: &str = r#"
+script Bell {
+    var tolled = 0
+    pub event rang(n: int)
+
+    pub fn ring(n: int) {
+        emit rang(n: n)
+        start echo(n)
+    }
+
+    fn echo(n: int) {
+        wait 0.1s
+        print("echo {n}")
+    }
+
+    on rang(n: int) {
+        print("the bell rings {n}")
+    }
+
+    pub fn toll(n: int) -> int {
+        print("the bell tolls {n}")
+        wait 0.3s
+        tolled += n
+        return tolled
+    }
+}
+
+script Ringer {
+    fn ask(n: int) {
+        let bells = world.all(Bell)
+        if let bell: Entity with Bell = bells[0] {
+            let total = bell.Bell.toll(n)
+            print("the ringer hears {total}")
+        }
+    }
+
+    on spawn {
+        for e in world.all(Bell) {
+            if let b = e.Bell? {
+                b.ring(1)
+            }
+        }
+        start ask(3)
+        start ask(4)
+    }
+}
+"#;
+
+#[test]
+fn a_call_on_another_entity_may_emit_start_and_wait_there() {
+    let mut app = app(&[("bell.pta", BELL)]);
+    spawn(&mut app, &["Bell"]);
+    spawn(&mut app, &["Ringer"]);
+    assert_eq!(
+        support::frames(&mut app, 6),
+        [
+            "1: the bell rings 1",
+            "2: echo 1",
+            // Each call that waits starts the bell's task in a run of the bell's.
+            "2: the bell tolls 3",
+            "2: the bell tolls 4",
+            "5: the ringer hears 3",
+            "5: the ringer hears 7",
+        ]
+    );
+}
+
+/// An asker whose calls that wait go through handles: one from `e.Bell?`, and one
+/// kept in a var. Each function that makes one waits with it, so `start` takes it.
+const HANDLE_ASKER: &str = r#"
+script Asker {
+    var kept: Bell? = none
+    var heard = 0
+
+    fn ask(n: int) -> int {
+        let bells = world.all(Bell)
+        if let e = bells[0] {
+            if let b = e.Bell? {
+                return b.toll(n)
+            }
+        }
+        return -1
+    }
+
+    fn ring(n: int) {
+        let total = ask(n)
+        heard += total
+        print("the asker hears {total}")
+    }
+
+    fn again() {
+        if let b = kept {
+            let total = b.toll(5)
+            print("the kept bell answers {total}")
+        }
+    }
+
+    on spawn {
+        start ring(3)
+        if let e = world.all(Bell)[0] {
+            kept = e.Bell?
+        }
+        start again()
+    }
+
+    fn report() -> int => heard
+}
+"#;
+
+#[test]
+fn a_call_that_waits_through_a_handle_pauses_its_caller() {
+    let mut app = app(&[("bell.pta", BELL), ("asker.pta", HANDLE_ASKER)]);
+    spawn(&mut app, &["Bell"]);
+    let asker = spawn(&mut app, &["Asker"]);
+    assert_eq!(
+        support::frames(&mut app, 6),
+        [
+            "2: the bell tolls 3",
+            "2: the bell tolls 5",
+            "5: the asker hears 3",
+            "5: the kept bell answers 8",
+        ]
+    );
+    assert_eq!(app.world_mut().run_script(asker, "Asker.report"), Ok(3));
+}
+
+/// Hits a `Health` through a handle, harder than an `int` holds.
+const OVERFLOW: &str = r#"
+script Striker {
+    fn strike() -> int {
+        for e in world.all(Health) {
+            if let h = e.Health? {
+                return h.hit(by: -9223372036854775807)
+            }
+        }
+        return 0
+    }
+}
+"#;
+
+#[test]
+fn a_fault_says_where_it_happened_and_why() {
+    let set = compile(&[("health.pta", HEALTH), ("striker.pta", OVERFLOW)])
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PatinaPlugin::new(set)))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )));
+    let striker = app
+        .world_mut()
+        .spawn((Transform::default(), Scripts::new(["Striker"])))
+        .id();
+    app.world_mut()
+        .spawn((Transform::default(), Scripts::new(["Health"])));
+    app.update();
+    // The fault is in `Health.hit`, on the other entity, a call into the striker's
+    // run: the line and the values come from the code that faulted.
+    let why = app.world_mut().run_script(striker, "Striker.strike");
+    assert_eq!(
+        why,
+        Err(format!(
+            "`Striker.strike` on {striker} failed: scripts/health.pta:7: `-` overflowed: \
+             the result doesn't fit in an int"
+        ))
     );
 }

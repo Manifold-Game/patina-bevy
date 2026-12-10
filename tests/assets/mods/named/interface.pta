@@ -1,0 +1,4 @@
+patina-interface 4 producer=patina/0.0.0 edition=2026 ns=named
+pub trait Named {
+    fn name() -> string
+}

@@ -11,6 +11,9 @@
 patina-backend = { path = "CORE/crates/patina-backend" }
 patina-db = { path = "CORE/crates/patina-db" }
 patina-host = { path = "CORE/crates/patina-host" }
+patina-ir = { path = "CORE/crates/patina-ir" }
 patina-link = { path = "CORE/crates/patina-link" }
 patina-sema = { path = "CORE/crates/patina-sema" }
 patina-syntax = { path = "CORE/crates/patina-syntax" }
+patina-wasm = { path = "CORE/crates/patina-wasm" }
+patina-fuzz = { path = "CORE/crates/patina-fuzz" }

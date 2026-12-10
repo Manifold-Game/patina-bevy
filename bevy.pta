@@ -48,8 +48,10 @@ host fn Entity.despawn() = "Entities.despawn"
 // when `e` has gone or doesn't run it; `if let h = e.Health? { h.hit(by: 2) }`
 // calls its `pub fn`s and reads its `pub var`s, and `if let p: Entity with Health =
 // e { p.Health.hp = 3 }` sets one. `world.all(Health)` is every entity that runs
-// `Health`, in the order entities run in. A var may keep a handle (`var target:
-// Entity? = none`); one whose entity has gone reads no scripts.
+// `Health`, in the order entities run in, and `world.all(Health, within: 5m, of:
+// v)` those whose translation is within 5 m of `v`, nearest first. A var may keep
+// a handle (`var target: Entity? = none`); one whose entity has gone reads no
+// scripts.
 host type World: unit
 host let world: World = "bevy:world"
 // A new entity at `at` running the script component `script` (none for `""`).

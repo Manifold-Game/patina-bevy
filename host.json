@@ -163,14 +163,35 @@
     "instances": {
       "load": "patina:bevy/instances#load",
       "save": "patina:bevy/instances#save",
-      "all": "patina:bevy/instances#all"
+      "gone": true
+    },
+    "find": {
+      "all": "patina:bevy/instances#all",
+      "near": "patina:bevy/instances#near"
     },
     "tasks": {
       "resume": "resume",
       "wake": "patina:bevy/tasks#wake",
       "rate": 1000,
-      "cancel": "Task.cancel"
-    }
+      "cancel": "Task.cancel",
+      "signals": {
+        "send": "patina:bevy/tasks#send",
+        "listen": "patina:bevy/tasks#listen",
+        "deliver": "deliver"
+      }
+    },
+    "mods": {
+      "call": "patina:bevy/mods#call",
+      "serve": "serve",
+      "loaded": "patina:bevy/mods#loaded",
+      "things": "patina:bevy/mods#things",
+      "near": "patina:bevy/mods#near",
+      "raise": "patina:bevy/mods#raise",
+      "hear": "hear"
+    },
+    "transactions": "patina:bevy/transactions",
+    "random": "patina:bevy/random#draw",
+    "fault": "patina:bevy/faults#fault"
   },
   "surface": {
     "version": 1,
@@ -227,7 +248,13 @@
       },
       "handles": {
         "Entity": "carrier"
+      },
+      "roles": {
+        "place": "Vec3"
       }
+    },
+    "globals": {
+      "world": "world"
     },
     "reserved": [
       "script"

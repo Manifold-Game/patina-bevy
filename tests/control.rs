@@ -3,11 +3,14 @@
 //! call; and the scripts' code swapped while the game runs, each entity's vars and
 //! paused calls carried into the new code.
 
+mod support;
+
 use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use patina_bevy::{Carried, PatinaControl, PatinaPlugin, Payload, Scripts, compile};
+use patina_bevy::{Carried, PatinaControl, PatinaPlugin, Payload, Scripts};
+use support::compile;
 
 /// Each frame is this long.
 const STEP: Duration = Duration::from_millis(100);
@@ -134,7 +137,7 @@ fn swapped_code_keeps_each_entitys_vars_and_paused_calls() {
     let before = at(&app, e);
     assert!(before.x >= 2.0 && before.y == 0.0, "counted east: {before}");
 
-    let edited = compile(&[("counter.pta", COUNTER_EDITED)]).unwrap_or_else(|e| panic!("{e}"));
+    let edited = support::one_mod("game", &[("counter.pta", COUNTER_EDITED)]);
     app.world_mut().resource_mut::<PatinaControl>().swap(edited);
     for _ in 0..5 {
         app.update();
@@ -152,8 +155,10 @@ fn swapped_code_keeps_each_entitys_vars_and_paused_calls() {
         "`total` kept `count`'s value and counted on"
     );
     let notes = app.world_mut().resource_mut::<PatinaControl>().take_notes();
+    assert!(notes.iter().all(|n| n.module == "game"));
+    let carried: Vec<Carried> = notes.into_iter().map(|n| n.carried).collect();
     assert_eq!(
-        notes,
+        carried,
         [Carried::Widened {
             unit: "Counter".into(),
             var: "total".into(),

@@ -1,0 +1,4 @@
+patina-interface 4 producer=patina/0.0.0 edition=2026 ns=lamps
+pub script Lamp {
+    pub var brightness = 0
+}
