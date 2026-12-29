@@ -208,7 +208,7 @@ fn task_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
 }
 
 /// Calls between mods, routed by the router, what offers a trait (on every entity,
-/// or near a place), which mods are loaded, and the events other mods hear.
+/// or near a place), which mods are loaded, and the events the runs raise.
 fn mod_fns(i: &mut LinkerInstance<'_, HostState>) -> Result<()> {
     i.func_wrap("call", call)?;
     i.func_wrap("loaded", |s: Cx<'_>, (name,): (String,)| {

@@ -15,9 +15,10 @@
 //! store, since a trap leaves its instances unusable. Changes a run made to the
 //! world itself (a translate, a spawn) stay made.
 //!
-//! **What runs send.** An event other mods hear, and an answer a paused call
-//! listens for, wait in the outbox until the outermost run ends; then each is
-//! handed on in the order sent, each delivery a run of its own.
+//! **What runs send.** An event a run raised, its own mod's or one the plugin fired,
+//! and an answer a paused call listens for, wait in the outbox until the outermost
+//! run ends; then each is handed on in the order sent, an event to each handler that
+//! hears it, each delivery a run of its own.
 
 pub(crate) mod dice;
 pub(crate) mod state;
@@ -50,6 +51,11 @@ pub(crate) struct Runtime {
     /// order entities run in.
     next_seen: u64,
 }
+
+/// How many things one run's events may lead to before the plugin stops handing them
+/// on: two handlers that raise each other's events never end, and each is a run of its
+/// own with its own fuel, so nothing else stops them.
+const MOST_HANDED: usize = 100_000;
 
 /// A run's outcome: what it gave, or the trap that ended it.
 type Ran<R> = wasmtime::Result<R>;
@@ -288,8 +294,8 @@ impl Runtime {
     }
 
     /// Fire Bevy's `event` at `entity`'s scripts: each mod's that runs one there, in
-    /// the order the mods load, a run of its own. One that fails leaves every
-    /// script's state as it was, as a failed handler does.
+    /// the order the mods load. The mod tells the event back (`mods.raise`), and each of
+    /// its handlers hears it in a run of its own, as it hears a raise.
     fn fire(&mut self, world: &mut World, entity: Entity, event: &str, payload: Vec<u8>) {
         for m in 0..self.set.mods().len() {
             let name = self.set.mods()[m].name().to_string();
@@ -406,11 +412,13 @@ impl Runtime {
     }
 
     /// What the runs sent handed on, in the order sent, each delivery a run of its
-    /// own whose sends join the queue: an event to the `hear` of each other mod with
-    /// a script on the entity it is about, in the order the mods load; an answer to
+    /// own whose sends join the queue: an event to each handler of it whose mod has
+    /// a script on the entity it is about ([`Runtime::hear`]); an answer to
     /// each mod's paused calls on each entity that listen for its key. Each entity
-    /// whose scripts went is announced first (its gone notice).
+    /// whose scripts went is announced first (its gone notice). After [`MOST_HANDED`],
+    /// the rest is dropped.
     fn hand_on(&mut self, world: &mut World) {
+        let mut handed = 0;
         loop {
             let gone = world
                 .get_resource_mut::<Gone>()
@@ -426,6 +434,15 @@ impl Runtime {
             let Some(sent) = self.store.data_mut().outbox.pop_front() else {
                 return;
             };
+            if handed == MOST_HANDED {
+                self.store.data_mut().outbox.clear();
+                warn!(
+                    "the events a run raised led to {MOST_HANDED} more, and the rest are dropped: \
+                     do two handlers raise each other's events without end?"
+                );
+                return;
+            }
+            handed += 1;
             match sent {
                 Sent::Raised {
                     from,
@@ -438,24 +455,25 @@ impl Runtime {
         }
     }
 
-    /// Another mod's `event` about the entity `handle`, heard by each mod but `from`
-    /// that hears it and has a script there.
+    /// The `event` mod `from` raised about the entity `handle`, heard by each handler
+    /// of it whose mod has a script there, `from`'s own first, each a run of its own.
+    /// One that fails undoes its own run alone: what raised the event is kept, and the
+    /// other handlers still run.
     fn hear(&mut self, world: &mut World, from: usize, event: u64, handle: u64, payload: Vec<u8>) {
         let Some(e) = entity(handle) else {
             return;
         };
-        let hearers = self.store.data().router.hearers(event);
-        for m in hearers.into_iter().filter(|m| *m != from) {
-            let name = self.set.mods()[m].name().to_string();
-            if !(world.get::<Scripts>(e)).is_some_and(|s| s.runs_mod(&name)) {
+        for h in self.store.data().router.hearers(from, event) {
+            let name = self.set.mods()[h.module].name();
+            if !(world.get::<Scripts>(e)).is_some_and(|s| s.runs_mod(name)) {
                 continue;
             }
             let payload = payload.clone();
-            let ran = self.one_run(world, (m, e), |st, x| {
-                x.hear.call(st, (event, handle, payload))
+            let ran = self.one_run(world, (h.module, e), |st, x| {
+                x.hear.call(st, (h.handler, handle, payload))
             });
             if let Err(err) = ran {
-                warn!("`{name}` hearing an event on {e} failed: {err:#}");
+                warn!("the handler `{}` on {e} failed: {err:#}", h.by);
             }
         }
     }

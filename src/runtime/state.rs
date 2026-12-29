@@ -35,7 +35,7 @@ pub(crate) struct Exports {
     pub(crate) fire: TypedFunc<(String, u64, Vec<u8>), ()>,
     /// `serve(unit, function, handle, args)`: a call routed to the mod.
     pub(crate) serve: TypedFunc<(u64, u64, u64, Vec<u8>), (Answer,)>,
-    /// `hear(event, handle, payload)`: another mod's event.
+    /// `hear(handler, handle, payload)`: one handler of an event, by its id.
     pub(crate) hear: TypedFunc<(u64, u64, Vec<u8>), ()>,
     /// `deliver(handle, key, payload)`: an answer a paused call listens for.
     pub(crate) deliver: TypedFunc<(u64, u64, Vec<u8>), ()>,
@@ -94,11 +94,11 @@ impl ModInfo {
     }
 }
 
-/// One thing a run sent past its own mod or entity, handed on once the outermost
+/// One thing a run sent to be heard after it, handed on once the outermost
 /// run ended, each a run of its own.
 #[derive(Clone, Debug)]
 pub(crate) enum Sent {
-    /// An event other mods may hear (`mods.raise`): the raising mod, the event's id,
+    /// An event a run raised (`mods.raise`): the raising mod, the event's id,
     /// the entity it is about, its values.
     Raised {
         from: usize,
@@ -252,7 +252,7 @@ pub(crate) struct HostState {
     pub(crate) mods: Arc<Vec<ModInfo>>,
     pub(crate) router: Router,
     pub(crate) journal: Journal,
-    /// What the runs sent past their mod or entity, until the outermost run ends.
+    /// What the runs sent, until the outermost run ends.
     pub(crate) outbox: VecDeque<Sent>,
     /// Each mod's instances, one for each depth of calls in progress, made when
     /// first needed.

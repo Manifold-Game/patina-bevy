@@ -15,7 +15,7 @@ from the game, several mods loaded as assets, swapping a running mod's code when
 files are saved, and unloading one. Full Bevy support (more components and
 resources, physics hits) is for the community to grow from here. Each new member is four small edits
 ([below](#giving-scripts-a-new-host-member)), and
-[writing a host](https://github.com/Manifold-Game/patina-lang/blob/ff523a46abcb7c19d54459a568ae6fc4bed4a312/docs/hosts.md) explains the model underneath.
+[writing a host](https://github.com/Manifold-Game/patina-lang/blob/92d8705948525808cfa0ee4ca4a449c30b50a3ae/docs/hosts.md) explains the model underneath.
 
 ```
 script Spinner {
@@ -29,7 +29,7 @@ script Spinner {
 
 Bevy 0.20.1, on Rust 1.97 (`rust-toolchain.toml`). The crate depends on Patina's
 compiler crates by git, pinned to one commit of
-[patina-lang](https://github.com/Manifold-Game/patina-lang/tree/ff523a46abcb7c19d54459a568ae6fc4bed4a312).
+[patina-lang](https://github.com/Manifold-Game/patina-lang/tree/92d8705948525808cfa0ee4ca4a449c30b50a3ae).
 
 ## Adding it to a Bevy game
 
@@ -135,9 +135,9 @@ Text can't show a distance directly. Show it as a number of metres instead:
 
 The rest of the language works too: structs, enums, lists, maps, optionals,
 functions, `fails`, events, `for` and `while`. The
-[language reference](https://github.com/Manifold-Game/patina-lang/blob/ff523a46abcb7c19d54459a568ae6fc4bed4a312/docs/reference/README.md) covers every construct, the
-[grammar](https://github.com/Manifold-Game/patina-lang/blob/ff523a46abcb7c19d54459a568ae6fc4bed4a312/docs/grammar.md) is its formal form, and
-[`conformance/core/`](https://github.com/Manifold-Game/patina-lang/tree/ff523a46abcb7c19d54459a568ae6fc4bed4a312/conformance/core) has a short example of each rule.
+[language reference](https://github.com/Manifold-Game/patina-lang/blob/92d8705948525808cfa0ee4ca4a449c30b50a3ae/docs/reference/README.md) covers every construct, the
+[grammar](https://github.com/Manifold-Game/patina-lang/blob/92d8705948525808cfa0ee4ca4a449c30b50a3ae/docs/grammar.md) is its formal form, and
+[`conformance/core/`](https://github.com/Manifold-Game/patina-lang/tree/92d8705948525808cfa0ee4ca4a449c30b50a3ae/conformance/core) has a short example of each rule.
 
 `+=`, `-=`, `*=` and `/=` on a `Transform` field read it, apply the operator and
 set it. The entity they change is worked out once, so write `entity.translation +=
@@ -344,6 +344,9 @@ script's vars stay as they were before the run: the entity's own, those of other
 entities' scripts it called, and those of the other mods' scripts it called. What it
 raised is never heard. The other scripts carry on.
 
+A handler of an event is a run of its own, so when it faults only its work is undone.
+The run that raised the event stands, and the event's other handlers still hear it.
+
 Changes the handler already made to the world stay made: a translate before the
 fault has happened. The budget is `PatinaPlugin::DEFAULT_FUEL`, about ten million
 instructions per handler. Change it with `PatinaPlugin::with_fuel`.
@@ -473,8 +476,8 @@ works, and each use of the dependency's names is refused (P0233).
 
 **Events.** A `pub` event of a `pub` script is heard by the other mods' scripts on the
 same entity that handle it (`on belt.carried(load: int)`), after the run that raised
-it, each mod in a run of its own, in the order the mods load. The raising mod's own
-handlers hear it first, inside that run. An event that isn't `pub` is its own mod's:
+it, each handler in a run of its own, in the order the mods load. The raising mod's own
+handlers hear it first, after that run too. An event that isn't `pub` is its own mod's:
 another mod can't name it. A paused call may wait for one (`let load = wait
 belt.carried`, alone or as an arm of `wait first`): the raising mod's run sends it on
 after it ends, and the waiting call takes it at its next resume.
@@ -562,7 +565,7 @@ what a script writes of the first two where it writes it.
   run and moves them when a swap renames their var. On Bevy it needs a home that
   outlives entities and a rule for a despawned entity's amounts, which is a game's
   economy to decide, not this starter's. The core's hosts show the mechanism
-  ([the ledger](https://github.com/Manifold-Game/patina-lang/blob/ff523a46abcb7c19d54459a568ae6fc4bed4a312/docs/hosts.md#conserved-amounts-the-ledger)).
+  ([the ledger](https://github.com/Manifold-Game/patina-lang/blob/92d8705948525808cfa0ee4ca4a449c30b50a3ae/docs/hosts.md#conserved-amounts-the-ledger)).
 - **Saved games, and upgrades.** The scripts' state lives on `Scripts` while the
   game runs, and a swap carries it into new code; a game can't save it yet. A
   script's state keeps the entities its vars hold as their `Entity` bits, and a
@@ -625,9 +628,12 @@ Design decisions in this host, with their reasons.
   mistaken for the dependency's. A module saves only its own mod's scripts.
   Another mod's script is told as there or not, never by its state's bytes, which
   only its own mod's module reads (through `mods.call`).
-- **An event is heard on its entity, by mods with a script there.** A `hear` runs a
-  mod's handlers of the scripts on that entity; a mod with none there has nothing to
+- **An event is heard on its entity, by mods with a script there.** A `hear` runs one
+  handler of a script on that entity; a mod with none there has nothing to
   run, so it isn't entered.
+- **Events that raise each other without end are stopped.** Each handler is a run with
+  its own fuel, so fuel can't stop them. After 100,000 deliveries from one run the
+  plugin drops the rest and logs a warning.
 - **Entities seen in the same frame run in spawn order.** Bevy's `Entity` order is
   not the spawn order (its bits count down), so the plugin orders by index, which is
   the spawn order while no index is reused.
