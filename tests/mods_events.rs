@@ -91,8 +91,8 @@ fn another_mods_event_is_heard_after_the_run_that_raised_it_in_load_order() {
             "door saw the lamp light 1",
             "door starts",
             "belt carries 3",
-            "belt heard itself carry 3",
             "door started",
+            "belt heard itself carry 3",
             "lamp lights for 3",
             "door heard a call carry 3; the belt has moved 3",
             "door saw the lamp light 3",
@@ -116,6 +116,126 @@ fn an_event_is_heard_only_on_its_entity_by_mods_with_a_script_there() {
             "lamp lights for 1"
         ]
     );
+}
+
+const WEIGHED: &str = r#"
+pub script Belt {
+    var moved = 0
+    var checks = 0
+    pub event carried(load: int)
+
+    pub fn check() -> int {
+        checks += 1
+        return checks
+    }
+
+    on spawn {
+        moved += 3
+        emit carried(load: 3)
+        emit carried(load: 4)
+    }
+
+    on carried(load: int) {
+        checks += 10
+        print("belt weighs {load}: {12 div (load - 4)}")
+    }
+
+    fn report() -> int => moved * 100 + checks
+}
+"#;
+
+const GAUGE: &str = r#"
+script Gauge {
+    needs belt: Belt
+    var read = 0
+
+    on belt.carried(load: int) {
+        read += load
+        print("gauge check {belt.check()}")
+        print("gauge reads {12 div (load - 3)}")
+    }
+
+    fn report() -> int => read
+}
+"#;
+
+const COUNTER: &str = r#"
+script Counter {
+    needs belt: Belt
+    var heard = 0
+
+    on belt.carried(load: int) {
+        heard += load
+        print("counter hears {load}")
+    }
+
+    fn report() -> int => heard
+}
+"#;
+
+#[test]
+fn a_handler_that_faults_undoes_its_own_run_alone() {
+    let m = mods(&[
+        ("belts", &[], WEIGHED),
+        ("gauges", &["belts"], GAUGE),
+        ("counters", &["belts"], COUNTER),
+    ]);
+    let mut app = app_of(&m, PatinaPlugin::DEFAULT_FUEL);
+    let e = spawn(&mut app, &["Belt", "Gauge", "Counter"]);
+    app.update();
+    assert_eq!(
+        lines(&mut app),
+        [
+            // The gauge faults on the first, after its call into the belt.
+            "belt weighs 3: -12",
+            "gauge check 11",
+            "counter hears 3",
+            // The belt's own handler faults on the second.
+            "gauge check 11",
+            "gauge reads 12",
+            "counter hears 4",
+        ]
+    );
+    let world = app.world_mut();
+    // What raised the events is kept, with the check of the gauge's one good run.
+    assert_eq!(world.run_script(e, "Belt.report"), Ok(311));
+    assert_eq!(world.run_script(e, "Gauge.report"), Ok(4));
+    assert_eq!(world.run_script(e, "Counter.report"), Ok(7));
+}
+
+const ECHOES: &str = r#"
+script Echo {
+    var pings = 0
+    event ping
+    event pong
+
+    on spawn {
+        emit ping
+    }
+
+    on ping {
+        pings += 1
+        emit pong
+    }
+
+    on pong {
+        emit ping
+    }
+
+    fn report() -> int => pings
+}
+"#;
+
+/// Each handler's run ends, and has its own fuel, so only the plugin can stop them.
+#[test]
+fn events_that_raise_each_other_without_end_are_stopped() {
+    let mut app = app_of(
+        &mods(&[("echoes", &[], ECHOES)]),
+        PatinaPlugin::DEFAULT_FUEL,
+    );
+    let e = spawn(&mut app, &["Echo"]);
+    app.update();
+    assert_eq!(app.world_mut().run_script(e, "Echo.report"), Ok(50_000));
 }
 
 const JAMS: &str = r#"

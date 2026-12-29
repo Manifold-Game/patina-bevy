@@ -122,7 +122,7 @@ interface tasks {
 }
 
 /// Mods running together: calls into another mod's functions or onto another
-/// entity's script, what offers a trait, and events other mods hear. The module
+/// entity's script, what offers a trait, and the events runs raise. The module
 /// calls these; scripts never do. Every value crosses as patina-wire 1 bytes, which
 /// the plugin never reads.
 interface mods {
@@ -138,7 +138,8 @@ interface mods {
     /// What offers the trait `find` names on the entities within `within` metres of
     /// `(x, y, z)`, nearest first, its rows as `things`'.
     near: func(find: u64, x: f64, y: f64, z: f64, within: f64) -> list<tuple<u64, u64>>;
-    /// An event other mods may hear, raised about the entity `handle`.
+    /// An event a run raised about the entity `handle`. After the run ends, the plugin
+    /// runs each handler of it through `hear`: the mod's own, then other mods'.
     raise: func(event: u64, handle: u64, payload: list<u8>);
 }
 
@@ -194,8 +195,9 @@ world script {
     /// A call of this mod's function, routed by the plugin: a run of its own about
     /// the entity `handle`.
     export serve: func(unit: u64, function: u64, handle: u64, args: list<u8>) -> result<list<u8>, list<u8>>;
-    /// Another mod's event, raised about the entity `handle`.
-    export hear: func(event: u64, handle: u64, payload: list<u8>);
+    /// Run the handler whose id is `handler` with the values of an event raised about
+    /// the entity `handle`: a run of its own.
+    export hear: func(handler: u64, handle: u64, payload: list<u8>);
     /// An answer sent on `key`, for the mod's paused calls on the entity `handle`.
     export deliver: func(handle: u64, key: u64, payload: list<u8>);
 }
